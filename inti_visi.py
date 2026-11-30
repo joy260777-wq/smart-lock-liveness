@@ -1,4 +1,5 @@
 import os
+import pickle
 import re
 import time
 import cv2
@@ -23,6 +24,16 @@ FOLDER_DATASET = "dataset"
 BERKAS_MODEL = "trainer.yml"
 BERKAS_LABEL = "labels.json"
 BERKAS_DB = "absensi.db"
+
+# ---- Pengaturan YuNet + SFace ----
+BERKAS_MODEL_YUNET = "face_detection_yunet.onnx"
+BERKAS_MODEL_SFACE = "face_recognition_sface.onnx"
+BERKAS_DB_WAJAH = "wajah_sface.pkl"
+AMBANG_SKOR_YUNET = 0.75
+AMBANG_COSINE_SFACE = 0.42
+AMBANG_COSINE_SFACE_KEDIP = 0.363
+MARGIN_COSINE_SFACE = 0.08
+JEDA_REKAM_FOTO = 0.15
 
 # ---- Pengaturan Kamera (terapkan saat cv2.VideoCapture dibuka di loop_visi) ----
 INDEKS_KAMERA = 2            # 0 atau 1
@@ -177,6 +188,184 @@ def verifikasi_wajah(
     if lolos_tanpa_tmpl:
         return nama, float(jarak_terbaik), 0.0
     return None, float(jarak_terbaik), 0.0
+
+
+def sesuaikan_cahaya_otomatis(frame_bgr):
+    """Menyesuaikan gamma secara adaptif saat ruangan terlalu gelap atau terlalu terang."""
+    abu = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    rata_luma = float(np.mean(abu))
+    if 85.0 <= rata_luma <= 200.0:
+        return frame_bgr
+    gamma = float(
+        np.clip(
+            np.log(115.0 / 255.0) / np.log(max(rata_luma, 10.0) / 255.0),
+            0.45,
+            1.8,
+        )
+    )
+    tabel = np.array(
+        [min(255, int(round(((i / 255.0) ** gamma) * 255.0))) for i in range(256)],
+        dtype=np.uint8,
+    )
+    return cv2.LUT(frame_bgr, tabel)
+
+
+def ambil_detektor_yunet(
+    lebar=LEBAR_KAMERA, tinggi=TINGGI_KAMERA, ambang_skor=AMBANG_SKOR_YUNET
+):
+    """Membuat detektor wajah YuNet dari berkas ONNX."""
+    if not os.path.exists(BERKAS_MODEL_YUNET):
+        raise FileNotFoundError(
+            f"Model YuNet tidak ditemukan: {BERKAS_MODEL_YUNET}"
+        )
+    return cv2.FaceDetectorYN.create(
+        BERKAS_MODEL_YUNET,
+        "",
+        (int(lebar), int(tinggi)),
+        float(ambang_skor),
+        0.3,
+        100,
+    )
+
+
+def ambil_pengenal_sface():
+    """Membuat pengenal wajah SFace dari berkas ONNX."""
+    if not os.path.exists(BERKAS_MODEL_SFACE):
+        raise FileNotFoundError(
+            f"Model SFace tidak ditemukan: {BERKAS_MODEL_SFACE}"
+        )
+    return cv2.FaceRecognizerSF.create(BERKAS_MODEL_SFACE, "")
+
+
+def deteksi_wajah_yunet(detektor, frame_bgr):
+    """Mendeteksi wajah pada frame BGR menggunakan YuNet."""
+    detektor.setInputSize((frame_bgr.shape[1], frame_bgr.shape[0]))
+    _, wajah = detektor.detect(frame_bgr)
+    if wajah is None:
+        return []
+    return list(wajah)
+
+
+def pilih_wajah_terbesar_yunet(wajah_list, lebar_frame, tinggi_frame):
+    """Memilih satu wajah terbesar yang valid dan menjepit koordinatnya ke ukuran frame."""
+    kandidat = [w for w in wajah_list if w[2] >= 40 and w[3] >= 40]
+    if not kandidat:
+        return None, None
+    terbaik = max(kandidat, key=lambda kotak: float(kotak[2]) * float(kotak[3]))
+    x1 = max(0, min(int(round(terbaik[0])), lebar_frame - 1))
+    y1 = max(0, min(int(round(terbaik[1])), tinggi_frame - 1))
+    x2 = max(x1 + 1, min(int(round(terbaik[0] + terbaik[2])), lebar_frame))
+    y2 = max(y1 + 1, min(int(round(terbaik[1] + terbaik[3])), tinggi_frame))
+    return terbaik, (x1, y1, x2 - x1, y2 - y1)
+
+
+def selaraskan_wajah_sface(pengenal_sf, frame_bgr, face_row):
+    """Menyelaraskan dan memotong wajah menjadi citra 112x112 siap ekstrak SFace."""
+    return pengenal_sf.alignCrop(frame_bgr, face_row)
+
+
+def ekstrak_fitur_sface(pengenal_sf, citra_selaras_bgr):
+    """Mengekstrak vektor fitur 128-D SFace dengan salinan mandiri."""
+    if citra_selaras_bgr.shape[:2] != (112, 112):
+        citra_selaras_bgr = cv2.resize(citra_selaras_bgr, (112, 112))
+    return pengenal_sf.feature(citra_selaras_bgr).copy()
+
+
+def ekstrak_fitur_dari_berkas(citra_bgr, detektor_yunet, pengenal_sf):
+    """Mengekstrak fitur SFace dari foto 112x112 selaras maupun potongan dataset lama."""
+    if citra_bgr.shape[:2] == (112, 112):
+        return ekstrak_fitur_sface(pengenal_sf, citra_bgr)
+    berbingkai = cv2.copyMakeBorder(
+        citra_bgr, 80, 80, 80, 80, cv2.BORDER_REPLICATE
+    )
+    wajah_list = deteksi_wajah_yunet(detektor_yunet, berbingkai)
+    face_row, _ = pilih_wajah_terbesar_yunet(
+        wajah_list, berbingkai.shape[1], berbingkai.shape[0]
+    )
+    if face_row is not None:
+        wajah_selaras = selaraskan_wajah_sface(
+            pengenal_sf, berbingkai, face_row
+        )
+    else:
+        wajah_selaras = cv2.resize(citra_bgr, (112, 112))
+    return ekstrak_fitur_sface(pengenal_sf, wajah_selaras)
+
+
+def muat_database_wajah_sface(berkas_db_wajah=BERKAS_DB_WAJAH):
+    """Memuat database embedding SFace dari berkas pickle."""
+    if not os.path.exists(berkas_db_wajah):
+        return {}
+    with open(berkas_db_wajah, "rb") as f:
+        return pickle.load(f)
+
+
+def verifikasi_wajah_sface(
+    pengenal_sf, fitur_wajah, database_wajah, nama_aktif=None
+):
+    """
+    Memverifikasi identitas memakai kemiripan kosinus SFace (centroid & top-3 foto)
+    serta margin terhadap orang lain jika lebih dari satu orang terdaftar.
+    Mengembalikan tuple: (nama_terverifikasi_atau_None, skor_terbaik)
+    """
+    if not database_wajah:
+        return None, 0.0
+
+    kandidat = []
+    for nama, data in database_wajah.items():
+        skor_rata = float(
+            pengenal_sf.match(
+                fitur_wajah, data["rata_rata"], cv2.FaceRecognizerSF_FR_COSINE
+            )
+        )
+        daftar_skor = sorted(
+            (
+                float(
+                    pengenal_sf.match(
+                        fitur_wajah, f, cv2.FaceRecognizerSF_FR_COSINE
+                    )
+                )
+                for f in data["fitur"]
+            ),
+            reverse=True,
+        )
+        skor_top3 = (
+            float(np.mean(daftar_skor[:3])) if daftar_skor else skor_rata
+        )
+        kandidat.append((nama, max(skor_rata, skor_top3)))
+
+    kandidat.sort(key=lambda item: item[1], reverse=True)
+    nama_terbaik, skor_terbaik = kandidat[0]
+    selisih = (
+        float(skor_terbaik - kandidat[1][1]) if len(kandidat) >= 2 else None
+    )
+
+    if nama_aktif == nama_terbaik:
+        batas = AMBANG_COSINE_SFACE_KEDIP
+        batas_margin = MARGIN_COSINE_SFACE * 0.5
+    else:
+        batas = AMBANG_COSINE_SFACE
+        batas_margin = MARGIN_COSINE_SFACE
+
+    if skor_terbaik >= batas and (
+        selisih is None or selisih >= batas_margin
+    ):
+        return nama_terbaik, float(skor_terbaik)
+    return None, float(skor_terbaik)
+
+
+def nomor_foto_berikutnya(folder):
+    """Mengembalikan nomor urut foto berikutnya agar foto lama tidak tertimpa."""
+    maks = 0
+    if os.path.isdir(folder):
+        for berkas in os.listdir(folder):
+            if not berkas.endswith(".jpg"):
+                continue
+            cocok = re.search(r"(\d+)\.jpg$", berkas)
+            if cocok:
+                maks = max(maks, int(cocok.group(1)))
+            else:
+                maks += 1
+    return maks + 1
 
 
 def simpan_setingan_kamera_ke_berkas(

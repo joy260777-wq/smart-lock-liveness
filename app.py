@@ -7,13 +7,12 @@ import cv2
 from flask import Flask, Response, jsonify, render_template_string, request
 
 from inti_visi import (
-    AMBANG_CONFIDENCE,
     BAUD_SERIAL,
     BERKAS_DB,
-    BERKAS_LABEL,
-    BERKAS_MODEL,
+    BERKAS_DB_WAJAH,
     FOLDER_DATASET,
     INDEKS_KAMERA,
+    JEDA_REKAM_FOTO,
     JUMLAH_FOTO,
     KECERAHAN_KAMERA,
     LEBAR_KAMERA,
@@ -22,16 +21,22 @@ from inti_visi import (
     TINGGI_KAMERA,
     WAKTU_TUNGGU_ULANG,
     PelacakLiveness,
+    ambil_detektor_yunet,
+    ambil_pengenal_sface,
     ambil_pengklasifikasi_mata,
-    ambil_pengklasifikasi_wajah,
     buat_clahe,
-    muat_template_wajah,
-    siapkan_potongan_wajah,
+    deteksi_wajah_yunet,
+    ekstrak_fitur_sface,
+    muat_database_wajah_sface,
+    nomor_foto_berikutnya,
+    pilih_wajah_terbesar_yunet,
+    selaraskan_wajah_sface,
+    sesuaikan_cahaya_otomatis,
     simpan_setingan_kamera_ke_berkas,
     terapkan_clahe,
-    verifikasi_wajah,
+    verifikasi_wajah_sface,
 )
-from latih_model import latih_model_lbph
+from latih_model import latih_model_sface
 
 app = Flask(__name__)
 
@@ -185,14 +190,14 @@ def kirim_perintah_buka():
 
 
 def muat_model():
-    if not os.path.exists(BERKAS_MODEL) or not os.path.exists(BERKAS_LABEL):
-        return None, {}, {}
-    with open(BERKAS_LABEL) as f:
-        label_ke_nama = json.load(f)
-    pengenal = cv2.face.LBPHFaceRecognizer_create()
-    pengenal.read(BERKAS_MODEL)
-    template_wajah = muat_template_wajah(label_ke_nama)
-    return pengenal, label_ke_nama, template_wajah
+    try:
+        detektor_yunet = ambil_detektor_yunet()
+        pengenal_sf = ambil_pengenal_sface()
+    except FileNotFoundError as e:
+        print(f"Model ONNX belum tersedia: {e}")
+        return None, None, {}
+    database_wajah = muat_database_wajah_sface()
+    return detektor_yunet, pengenal_sf, database_wajah
 
 
 def buka_kamera(indeks, lebar, tinggi, kecerahan):
@@ -207,14 +212,17 @@ def buka_kamera(indeks, lebar, tinggi, kecerahan):
 
 
 def loop_visi():
-    pengklasifikasi_wajah = ambil_pengklasifikasi_wajah()
     pengklasifikasi_mata = ambil_pengklasifikasi_mata()
     clahe = buat_clahe()
     siapkan_database()
     sinkronkan_arduino(paksa=True)
 
-    pengenal, label_ke_nama, template_wajah = muat_model()
-    waktu_model = os.path.getmtime(BERKAS_MODEL) if pengenal else 0
+    detektor_yunet, pengenal_sf, database_wajah = muat_model()
+    waktu_model = (
+        os.path.getmtime(BERKAS_DB_WAJAH)
+        if os.path.exists(BERKAS_DB_WAJAH)
+        else 0
+    )
 
     with status.kunci:
         indeks_aktif = status.indeks_kamera
@@ -231,6 +239,7 @@ def loop_visi():
     pelacak = status.pelacak
     kandidat_nama = None
     hitung_konfirmasi = 0
+    terakhir_rekam = 0.0
 
     while True:
         sekarang = time.time()
@@ -286,14 +295,23 @@ def loop_visi():
 
         sinkronkan_arduino(paksa=False)
 
-        if os.path.exists(BERKAS_MODEL):
-            waktu_baru = os.path.getmtime(BERKAS_MODEL)
+        if detektor_yunet is None or pengenal_sf is None:
+            detektor_yunet, pengenal_sf, database_wajah = muat_model()
+            waktu_model = (
+                os.path.getmtime(BERKAS_DB_WAJAH)
+                if os.path.exists(BERKAS_DB_WAJAH)
+                else 0
+            )
+        elif os.path.exists(BERKAS_DB_WAJAH):
+            waktu_baru = os.path.getmtime(BERKAS_DB_WAJAH)
             if waktu_baru != waktu_model:
-                pengenal, label_ke_nama, template_wajah = muat_model()
+                database_wajah = muat_database_wajah_sface()
                 waktu_model = waktu_baru
 
-        abu_mentah = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        frame_optimal = sesuaikan_cahaya_otomatis(frame)
+        abu_mentah = cv2.cvtColor(frame_optimal, cv2.COLOR_BGR2GRAY)
         abu_clahe = terapkan_clahe(abu_mentah, clahe)
+        tinggi_frame, lebar_frame = frame_optimal.shape[:2]
 
         with status.kunci:
             mode = status.mode
@@ -304,35 +322,41 @@ def loop_visi():
         badge_label = "MENUNGGU"
         nama_saat_ini = "-"
 
-        if mode == "daftar":
+        if detektor_yunet is None or pengenal_sf is None:
+            teks = "Model YuNet/SFace belum tersedia."
+            badge_tipe = "ditolak"
+            badge_label = "MODEL HILANG"
+        elif mode == "daftar":
             kandidat_nama = None
             hitung_konfirmasi = 0
-            wajah_list = pengklasifikasi_wajah.detectMultiScale(
-                abu_mentah, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80)
+            wajah_list = deteksi_wajah_yunet(detektor_yunet, frame_optimal)
+            face_row, kotak = pilih_wajah_terbesar_yunet(
+                wajah_list, lebar_frame, tinggi_frame
             )
             with status.kunci:
                 hitung_sekarang = status.daftar_hitung
             badge_tipe = "menunggu"
             badge_label = "DAFTAR WAJAH"
-            if len(wajah_list) > 0:
-                x, y, w, h = max(
-                    wajah_list, key=lambda kotak: kotak[2] * kotak[3]
-                )
-                potongan = cv2.resize(abu_mentah[y:y + h, x:x + w], (200, 200))
-                folder = os.path.join(FOLDER_DATASET, daftar_nama)
-                os.makedirs(folder, exist_ok=True)
-                hitung = (
-                    len([f for f in os.listdir(folder) if f.endswith(".jpg")])
-                    + 1
-                )
-                cv2.imwrite(
-                    os.path.join(folder, f"foto_{hitung:03d}.jpg"), potongan
-                )
+            if face_row is not None:
+                x, y, w, h = kotak
                 cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 165, 0), 2)
-                teks = f"Merekam {daftar_nama}: {hitung}/{JUMLAH_FOTO} foto"
-                with status.kunci:
-                    status.daftar_hitung = hitung
-                if hitung >= JUMLAH_FOTO:
+                if sekarang - terakhir_rekam >= JEDA_REKAM_FOTO:
+                    wajah_selaras = selaraskan_wajah_sface(
+                        pengenal_sf, frame_optimal, face_row
+                    )
+                    folder = os.path.join(FOLDER_DATASET, daftar_nama)
+                    os.makedirs(folder, exist_ok=True)
+                    nomor_berkas = nomor_foto_berikutnya(folder)
+                    cv2.imwrite(
+                        os.path.join(folder, f"foto_{nomor_berkas:03d}.jpg"),
+                        wajah_selaras,
+                    )
+                    terakhir_rekam = sekarang
+                    with status.kunci:
+                        status.daftar_hitung += 1
+                        hitung_sekarang = status.daftar_hitung
+                teks = f"Merekam {daftar_nama}: {hitung_sekarang}/{JUMLAH_FOTO} foto"
+                if hitung_sekarang >= JUMLAH_FOTO:
                     with status.kunci:
                         status.mode = "jalan"
                         status.latih_pesan = (
@@ -350,24 +374,21 @@ def loop_visi():
             badge_tipe = "terbuka"
             badge_label = "TERBUKA"
         else:
-            wajah_list = pengklasifikasi_wajah.detectMultiScale(
-                abu_clahe, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80)
+            wajah_list = deteksi_wajah_yunet(detektor_yunet, frame_optimal)
+            face_row, kotak = pilih_wajah_terbesar_yunet(
+                wajah_list, lebar_frame, tinggi_frame
             )
-            if len(wajah_list) > 0:
-                x, y, w, h = max(
-                    wajah_list, key=lambda kotak: kotak[2] * kotak[3]
-                )
-                if pengenal is not None:
-                    potongan_mentah, potongan = siapkan_potongan_wajah(
-                        abu_mentah, (x, y, w, h), clahe
+            if face_row is not None:
+                x, y, w, h = kotak
+                if database_wajah:
+                    wajah_selaras = selaraskan_wajah_sface(
+                        pengenal_sf, frame_optimal, face_row
                     )
-                    nama_cocok, confidence, skor_kemiripan = verifikasi_wajah(
-                        pengenal,
-                        potongan_mentah,
-                        potongan,
-                        label_ke_nama,
-                        template_wajah,
-                        clahe,
+                    fitur = ekstrak_fitur_sface(pengenal_sf, wajah_selaras)
+                    nama_cocok, skor_kemiripan = verifikasi_wajah_sface(
+                        pengenal_sf,
+                        fitur,
+                        database_wajah,
                         nama_aktif=pelacak.nama_aktif,
                     )
                     if nama_cocok is not None:
@@ -814,7 +835,7 @@ HALAMAN = """
     <div class="header-kiri">
       <div>
         <h1>Absensi &amp; Kunci Ruangan Anti Foto</h1>
-        <p class="sub">Pengenalan Wajah LBPH + Deteksi Kedip Liveness &middot; Sesi Mulai: <span id="jam-sesi">-</span></p>
+        <p class="sub">Pengenalan Wajah YuNet + SFace + Deteksi Kedip Liveness &middot; Sesi Mulai: <span id="jam-sesi">-</span></p>
       </div>
     </div>
     <div class="header-meta">
@@ -1216,12 +1237,12 @@ def api_daftar():
 @app.route("/api/latih", methods=["POST"])
 def api_latih():
     def kerja():
-        pesan = latih_model_lbph()
+        pesan = latih_model_sface()
         with status.kunci:
             status.latih_pesan = pesan
 
     threading.Thread(target=kerja, daemon=True).start()
-    return jsonify({"pesan": "Melatih model..."})
+    return jsonify({"pesan": "Melatih model SFace..."})
 
 
 @app.route("/api/buka", methods=["POST"])
