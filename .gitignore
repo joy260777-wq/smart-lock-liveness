@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.tmp
+.env
+README_LOKAL.md
+*.bak*
+cadangan_versi_lbph/
+media-generation-mockup-ui-anime-neobrutalisme-0-f39bbdc3-1049-401a-8cc4-710ef1126833.webp
+prompt-ui-anime-2026-11-19.md
+
+dataset/
+absensi.db*
+wajah_sface*
+labels.json*
+trainer.yml*
+
+CATATAN_KELUHAN_DAN_SARAN.md
+CATATAN_UPGRADE_YUNET_SFACE.md
+Modul Pengenalan Wajah.docx
