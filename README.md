@@ -1,4 +1,5 @@
 # Prototipe Absensi dan Kunci Ruangan dengan Pengenalan Wajah
+Copyright (c) 2026 Angga Pramudika, Universitas Negeri Yogyakarta. Lisensi MIT.
 
 Proyek edukasi yang menggabungkan pengenalan wajah, pemeriksaan kedipan
 sederhana, pencatatan kehadiran, dan kendali servo pada maket kunci.

@@ -1,3 +1,8 @@
+# Smart Lock PPVR | Absensi dan Kunci Ruangan Anti Foto
+# Copyright (c) 2026 Angga Pramudika, Universitas Negeri Yogyakarta
+# Lisensi MIT, lihat berkas LICENSE
+# Penanda karya: smart-lock-ppvr-angga-2026
+
 import argparse
 import os
 import time
