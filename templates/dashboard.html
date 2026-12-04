@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Lock Liveness — Dashboard PPVR</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+    margin: 0;
+    padding: 0;
+    background-color: #f6eedc;
+    color: #111111;
+    font-family: "Segoe UI", "Trebuchet MS", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .bungkus {
+    max-width: 1280px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 14px 16px 24px 16px;
+  }
+  .font-judul, h1, h2, .badge, .chip-neo, button, .nav-link, thead th {
+    font-family: "Arial Black", "Trebuchet MS", Impact, sans-serif;
+  }
+
+  .header-neo {
+    background-color: #b794f4;
+    border: 3px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    font-size: 19px;
+    margin: 0 0 3px 0;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #111111;
+  }
+  p.sub {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: #111111;
+  }
+  .header-kanan {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  @media (max-width: 820px) {
+    .header-kanan { align-items: flex-start; width: 100%; }
+  }
+  .nav-bar, .header-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .nav-link {
+    display: inline-block;
+    text-decoration: none;
+    border: 2.5px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    padding: 6px 12px;
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #111111;
+    background-color: #fff8e7;
+  }
+  .nav-link:hover { background-color: #63b3ed; }
+  .nav-link.aktif { background-color: #ff9f43; }
+
+  .chip-neo {
+    border: 2.5px solid #111111;
+    box-shadow: 3px 3px 0px #111111;
+    padding: 4px 10px;
+    font-size: 11px;
+    text-transform: uppercase;
+    background-color: #fff8e7;
+    color: #111111;
+    white-space: nowrap;
+  }
+  .chip-biru { background-color: #63b3ed; }
+  .chip-oranye { background-color: #ff9f43; }
+  .chip-hijau { background-color: #68d391; }
+  .chip-merah { background-color: #fc8181; }
+
+  .grid-utama {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .grid-utama { grid-template-columns: 1fr; }
+  }
+  .kolom {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .kartu {
+    border: 3px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    padding: 14px;
+    background-color: #fff8e7;
+    min-width: 0;
+  }
+  .kartu-biru { background-color: #63b3ed; }
+  .kartu-ungu { background-color: #b794f4; }
+  .kartu-oranye { background-color: #ff9f43; }
+  .kartu-krem { background-color: #fff8e7; }
+
+  .kartu h2 {
+    margin: 0 0 10px 0;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    border-bottom: 2.5px solid #111111;
+    padding-bottom: 6px;
+    color: #111111;
+  }
+
+  .bingkai-video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 3px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    background-color: #111111;
+    overflow: hidden;
+  }
+  .bingkai-video img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    background-color: #111111;
+  }
+
+  .baris-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0 8px 0;
+    flex-wrap: wrap;
+  }
+  .badge {
+    border: 2.5px solid #111111;
+    box-shadow: 3px 3px 0px #111111;
+    padding: 5px 11px;
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #111111;
+    white-space: nowrap;
+  }
+  .badge-menunggu { background-color: #fff8e7; }
+  .badge-dikenali { background-color: #ff9f43; }
+  .badge-terbuka { background-color: #68d391; }
+  .badge-ditolak { background-color: #fc8181; }
+
+  #status {
+    font-size: 14px;
+    font-weight: 700;
+    color: #111111;
+  }
+  .telemetri-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  @media (max-width: 520px) {
+    .telemetri-grid { grid-template-columns: 1fr; }
+  }
+  .telemetri-kotak {
+    border: 2px solid #111111;
+    background-color: #fff8e7;
+    padding: 6px 9px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .telemetri-label {
+    display: block;
+    font-size: 11px;
+    text-transform: uppercase;
+    opacity: 0.8;
+  }
+
+  .form-baris {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  input[type="text"], input[type="number"], input[type="time"], select {
+    font-family: "Segoe UI", "Trebuchet MS", Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 7px 10px;
+    border: 2.5px solid #111111;
+    box-shadow: 3px 3px 0px #111111;
+    background-color: #fff8e7;
+    color: #111111;
+  }
+  input[type="text"] {
+    flex: 1;
+    min-width: 130px;
+  }
+  input[type="number"] {
+    width: 82px;
+  }
+  input[type="range"] {
+    accent-color: #111111;
+    cursor: pointer;
+    width: 100%;
+  }
+
+  button {
+    font-size: 12px;
+    text-transform: uppercase;
+    padding: 8px 12px;
+    border: 2.5px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    background-color: #63b3ed;
+    color: #111111;
+    cursor: pointer;
+    transition: transform 0.05s ease;
+  }
+  button:hover { background-color: #ff9f43; }
+  button:active {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0px #111111;
+  }
+  .btn-ungu { background-color: #b794f4; }
+  .btn-oranye { background-color: #ff9f43; }
+  .btn-hijau { background-color: #68d391; }
+  .btn-merah { background-color: #fc8181; }
+  .btn-krem { background-color: #fff8e7; }
+  .btn-kecil {
+    font-size: 11px;
+    padding: 5px 9px;
+    box-shadow: 3px 3px 0px #111111;
+    white-space: nowrap;
+  }
+
+  .setingan-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  @media (max-width: 560px) {
+    .setingan-grid { grid-template-columns: 1fr; }
+  }
+  .field-neo {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .catatan-kecil {
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 8px;
+    color: #111111;
+  }
+
+  .kartu-kepala {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 0 0 10px 0;
+    border-bottom: 2.5px solid #111111;
+    padding-bottom: 6px;
+  }
+  .kartu-kepala h2 {
+    margin: 0;
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .acc-item {
+    border: 2.5px solid #111111;
+    background-color: #fff8e7;
+    box-shadow: 3px 3px 0px #111111;
+    padding: 9px 10px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .acc-item:last-child { margin-bottom: 0; }
+  .acc-info { font-size: 13px; font-weight: 700; }
+  .acc-sub { font-size: 12px; font-weight: 600; }
+
+  .ringkasan-baris {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .tabel-bungkus {
+    max-height: 320px;
+    overflow-y: auto;
+    overflow-x: auto;
+    border: 2.5px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    background-color: #fff8e7;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 2px solid #111111;
+    color: #111111;
+    vertical-align: middle;
+  }
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: #b794f4;
+    font-size: 11px;
+    text-transform: uppercase;
+    border-bottom: 2.5px solid #111111;
+    white-space: nowrap;
+  }
+  td.sel-waktu {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+  }
+  td.sel-status {
+    text-align: center;
+    white-space: nowrap;
+  }
+  .pill-status {
+    display: inline-block;
+    padding: 2px 7px;
+    border: 2px solid #111111;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+  }
+  .pill-hadir { background-color: #68d391; }
+  .pill-terlambat { background-color: #ff9f43; }
+  .log-kosong {
+    text-align: center;
+    padding: 18px 10px;
+    font-weight: 700;
+  }
+  tr:last-child td { border-bottom: none; }
+
+  .pesan-kotak {
+    margin-top: 10px;
+    padding: 8px 10px;
+    border: 2px solid #111111;
+    background-color: #fff8e7;
+    font-size: 12px;
+    font-weight: 700;
+    color: #111111;
+  }
+  .pesan-kotak:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="bungkus">
+
+  <header class="header-neo">
+    <div>
+      <h1>Gerbang Kelas &amp; Absensi Anti-Foto</h1>
+      <p class="sub">YuNet + SFace + Deteksi Kedip Liveness &middot; Sesi Mulai: <span id="jam-sesi">-</span></p>
+    </div>
+    <div class="header-kanan">
+      <nav class="nav-bar">
+        <a class="nav-link aktif" href="/">Dashboard Demo</a>
+        <a class="nav-link" href="/kontrol">Kontrol &amp; Atur</a>
+      </nav>
+      <div class="header-meta">
+        <span class="chip-neo chip-biru">Arduino: <span id="arduino">?</span></span>
+        <span id="chip-presensi" class="chip-neo">Presensi: <span id="status-presensi">-</span></span>
+        <span id="chip-mode" class="chip-neo chip-oranye">Mode: <span id="mode-kontrol">-</span></span>
+        <span id="chip-palang" class="chip-neo">Palang: <span id="status-palang">TERKUNCI</span></span>
+        <span class="chip-neo">Rekam: <span id="progres">0/30</span></span>
+      </div>
+    </div>
+  </header>
+
+  <div class="grid-utama">
+    <div class="kolom">
+      <section class="kartu kartu-biru">
+        <h2>Kamera Langsung &amp; Status OpenCV</h2>
+        <div class="bingkai-video">
+          <img id="kamera-stream" src="/video_feed" alt="Video live">
+        </div>
+        <div class="baris-status">
+          <span id="badge" class="badge badge-menunggu">MENUNGGU</span>
+          <span id="status">Memuat...</span>
+        </div>
+        <div class="telemetri-grid">
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Wajah Terdeteksi</span>
+            <span id="nama-wajah">-</span>
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Skor Cosine SFace</span>
+            <span id="skor-sface">0.000</span> (ambang <span id="ambang-sface">0.42</span>)
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Kedip Liveness</span>
+            <span id="kedip-count">0</span>
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Telegram 1 Arah</span>
+            <span id="status-telegram">-</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="kartu-acc" class="kartu kartu-krem">
+        <div class="kartu-kepala">
+          <h2>Antrean ACC Terlambat (<span id="acc-jumlah">0</span>)</h2>
+          <span class="chip-neo chip-krem">Khusus Siswa Terlambat</span>
+        </div>
+        <div id="daftar-acc">
+          <div class="catatan-kecil">Belum ada siswa terlambat menunggu ACC guru/dosen.</div>
+        </div>
+      </section>
+
+      <section class="kartu kartu-krem">
+        <h2>Setingan Kamera</h2>
+        <div class="setingan-grid">
+          <div class="field-neo">
+            <label for="kamera-indeks">Pilih Kamera</label>
+            <select id="kamera-indeks" onchange="simpanSetinganKamera()">
+              <option value="0">Kamera 0</option>
+              <option value="1">Kamera 1</option>
+              <option value="2">Kamera 2</option>
+            </select>
+          </div>
+          <div class="field-neo">
+            <label for="kamera-resolusi">Resolusi</label>
+            <select id="kamera-resolusi" onchange="simpanSetinganKamera()">
+              <option value="640x480">640x480</option>
+              <option value="1280x720">1280x720</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-neo">
+          <label for="kamera-kecerahan">Kecerahan: <span id="nilai-kecerahan">50</span> / 100</label>
+          <input id="kamera-kecerahan" type="range" min="0" max="100" value="50"
+                 oninput="updateLabelKecerahan()" onchange="simpanSetinganKamera()">
+        </div>
+        <div class="catatan-kecil" id="info-setingan-kamera">
+          Setingan tersimpan ke inti_visi.py dan langsung diterapkan ke kamera.
+        </div>
+      </section>
+    </div>
+
+    <div class="kolom">
+      <section class="kartu kartu-oranye">
+        <h2>Mulai Presensi &amp; Kontrol Palang</h2>
+        <div class="form-baris" style="margin-bottom: 10px;">
+          <label for="toleransi-menit" style="font-weight:700;font-size:13px;">Toleransi Terlambat (menit):</label>
+          <input id="toleransi-menit" type="number" min="0" max="1440" value="15">
+          <span class="catatan-kecil" id="info-batas-aktif" style="margin-top:0;">-</span>
+        </div>
+        <div class="form-baris">
+          <button class="btn-hijau" onclick="mulaiPresensi()">Mulai Presensi</button>
+          <button class="btn-merah" onclick="tutupPresensi()">Tutup Presensi</button>
+          <button class="btn-krem" onclick="buka()">Buka Kunci Uji Servo</button>
+          <button class="btn-krem" onclick="resetSesi()">Reset Sesi</button>
+        </div>
+        <div id="balasan-aksi" class="pesan-kotak"></div>
+      </section>
+
+      <section class="kartu kartu-ungu">
+        <h2>Daftar Wajah &amp; Latih Model</h2>
+        <div class="form-baris" style="margin-bottom: 8px;">
+          <input id="nama" type="text" placeholder="Nama orang">
+          <input id="id-siswa" type="text" placeholder="ID / NIM (opsional)" style="max-width: 170px;">
+        </div>
+        <div class="form-baris">
+          <button class="btn-oranye" onclick="daftar()">Mulai Rekam (30 foto)</button>
+          <button class="btn-merah" onclick="batalDaftar()">Batal Rekam</button>
+          <button class="btn-krem" onclick="latih()">Latih Model</button>
+        </div>
+        <div id="pesan" class="pesan-kotak"></div>
+      </section>
+
+      <section class="kartu kartu-krem">
+        <div class="kartu-kepala">
+          <h2>Log Kehadiran</h2>
+          <button class="btn-oranye btn-kecil" onclick="hapusLogKehadiran()">Hapus Log Kehadiran</button>
+        </div>
+        <div class="ringkasan-baris">
+          <span class="chip-neo chip-hijau">Hadir: <span id="stat-hadir">0</span></span>
+          <span class="chip-neo chip-oranye">Terlambat: <span id="stat-terlambat">0</span></span>
+          <span class="chip-neo">Belum: <span id="stat-belum">0</span></span>
+        </div>
+        <div class="tabel-bungkus">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Nama</th>
+                <th>Waktu</th>
+                <th style="text-align:center;">Status</th>
+              </tr>
+            </thead>
+            <tbody id="log"></tbody>
+          </table>
+        </div>
+        <div id="pesan-log" class="pesan-kotak"></div>
+      </section>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const KUNCI_SETINGAN_KAMERA = "ppvr_setingan_kamera_v2";
+let terakhirFrameBerubah = Date.now();
+let cekMacetTimer = null;
+let toleransiTersinkron = false;
+
+function escapeHtml(teks) {
+  return String(teks ?? "").replace(/[&<>"']/g, function(c) {
+    return {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[c];
+  });
+}
+
+async function muatSetinganKameraAwal() {
+  try {
+    const r = await fetch("/api/setingan_kamera");
+    if (r.ok) {
+      const cfg = await r.json();
+      if (cfg.indeks !== undefined) document.getElementById("kamera-indeks").value = String(cfg.indeks);
+      if (cfg.resolusi) document.getElementById("kamera-resolusi").value = cfg.resolusi;
+      if (cfg.kecerahan !== undefined) document.getElementById("kamera-kecerahan").value = String(cfg.kecerahan);
+      updateLabelKecerahan();
+      return;
+    }
+  } catch (e) {}
+
+  const tersimpan = localStorage.getItem(KUNCI_SETINGAN_KAMERA);
+  if (tersimpan) {
+    try {
+      const cfg = JSON.parse(tersimpan);
+      if (cfg.indeks !== undefined) document.getElementById("kamera-indeks").value = String(cfg.indeks);
+      if (cfg.resolusi) document.getElementById("kamera-resolusi").value = cfg.resolusi;
+      if (cfg.kecerahan !== undefined) document.getElementById("kamera-kecerahan").value = String(cfg.kecerahan);
+    } catch (e) {}
+  }
+  updateLabelKecerahan();
+}
+
+function updateLabelKecerahan() {
+  const val = document.getElementById("kamera-kecerahan").value;
+  document.getElementById("nilai-kecerahan").textContent = val;
+}
+
+async function simpanSetinganKamera() {
+  const indeks = parseInt(document.getElementById("kamera-indeks").value, 10);
+  const resolusi = document.getElementById("kamera-resolusi").value;
+  const kecerahan = parseInt(document.getElementById("kamera-kecerahan").value, 10);
+  updateLabelKecerahan();
+  localStorage.setItem(KUNCI_SETINGAN_KAMERA, JSON.stringify({ indeks, resolusi, kecerahan }));
+  const infoEl = document.getElementById("info-setingan-kamera");
+  infoEl.textContent = "Menyimpan dan memuat ulang kamera...";
+  try {
+    const r = await fetch("/api/setingan_kamera", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ indeks, resolusi, kecerahan })
+    });
+    const d = await r.json();
+    infoEl.textContent = d.pesan || `Tersimpan (${indeks}, ${resolusi}, kecerahan ${kecerahan}).`;
+    if (r.ok) setTimeout(muatUlangStreamKamera, 600);
+  } catch (e) {
+    infoEl.textContent = `Gagal menghubungi server. Tersimpan lokal (${indeks}, ${resolusi}).`;
+  }
+}
+
+function muatUlangStreamKamera() {
+  const img = document.getElementById("kamera-stream");
+  if (!img) return;
+  terakhirFrameBerubah = Date.now();
+  img.src = "/video_feed?t=" + Date.now();
+}
+
+function pasangPemulihanStreamKamera() {
+  const img = document.getElementById("kamera-stream");
+  if (!img) return;
+  img.addEventListener("load", function() { terakhirFrameBerubah = Date.now(); });
+  img.addEventListener("error", function() { setTimeout(muatUlangStreamKamera, 500); });
+  if (cekMacetTimer) clearInterval(cekMacetTimer);
+  cekMacetTimer = setInterval(function() {
+    const selisih = Date.now() - terakhirFrameBerubah;
+    if (selisih > 4000 || img.complete === false || img.naturalWidth === 0) {
+      muatUlangStreamKamera();
+    }
+  }, 2000);
+}
+
+function renderAntreanAcc(antrean) {
+  const kartu = document.getElementById("kartu-acc");
+  const wadah = document.getElementById("daftar-acc");
+  const jumlah = Array.isArray(antrean) ? antrean.length : 0;
+  document.getElementById("acc-jumlah").textContent = String(jumlah);
+
+  if (jumlah === 0) {
+    kartu.className = "kartu kartu-krem";
+    wadah.innerHTML = '<div class="catatan-kecil" style="margin-top:0;">Belum ada siswa terlambat menunggu ACC guru/dosen.</div>';
+    return;
+  }
+
+  kartu.className = "kartu kartu-oranye";
+  wadah.innerHTML = antrean.map(item => `
+    <div class="acc-item">
+      <div>
+        <div class="acc-info">${escapeHtml(item.nama)} ${item.id_siswa ? "(" + escapeHtml(item.id_siswa) + ")" : ""}</div>
+        <div class="acc-sub">Minta masuk: ${escapeHtml(item.waktu_minta)} &middot; Skor SFace: ${Number(item.skor || 0).toFixed(3)}</div>
+      </div>
+      <div class="form-baris">
+        <button class="btn-hijau btn-kecil btn-acc" data-nama="${escapeHtml(item.nama)}" data-aksi="acc">ACC Masuk</button>
+        <button class="btn-merah btn-kecil btn-acc" data-nama="${escapeHtml(item.nama)}" data-aksi="tolak">Tolak</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+document.getElementById("daftar-acc").addEventListener("click", async function(e) {
+  const btn = e.target.closest(".btn-acc");
+  if (!btn) return;
+  const nama = btn.getAttribute("data-nama");
+  const aksi = btn.getAttribute("data-aksi");
+  const r = await fetch("/api/acc_terlambat", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ nama, aksi })
+  });
+  const d = await r.json();
+  document.getElementById("balasan-aksi").textContent = d.pesan || "";
+  await muatStatus();
+  await muatLog();
+});
+
+async function muatStatus() {
+  try {
+    const r = await fetch("/api/status");
+    const d = await r.json();
+    const cfg = d.pengaturan || {};
+
+    document.getElementById("status").textContent = d.teks;
+    document.getElementById("nama-wajah").textContent = d.nama || "-";
+    document.getElementById("skor-sface").textContent = Number(d.skor_kemiripan || 0).toFixed(3);
+    document.getElementById("ambang-sface").textContent = String(d.ambang_sface ?? 0.42);
+    document.getElementById("kedip-count").textContent = String(d.kedipan || 0);
+    document.getElementById("arduino").textContent = d.arduino ? "tersambung" : "simulasi";
+    document.getElementById("jam-sesi").textContent = d.waktu_mulai_sesi || "-";
+
+    const jml = d.jumlah_foto || 30;
+    document.getElementById("progres").textContent = `${d.daftar_hitung || 0}/${jml}`;
+
+    const badge = document.getElementById("badge");
+    badge.textContent = d.badge_label || "MENUNGGU";
+    badge.className = `badge badge-${d.badge_tipe || "menunggu"}`;
+
+    const stPres = cfg.status_presensi || "belum_mulai";
+    const chipPres = document.getElementById("chip-presensi");
+    document.getElementById("status-presensi").textContent = stPres.replace("_", " ").toUpperCase();
+    chipPres.className = stPres === "aktif" ? "chip-neo chip-hijau" : (stPres === "ditutup" ? "chip-neo chip-merah" : "chip-neo");
+
+    const modeKontrol = cfg.mode_kontrol || "otomatis";
+    const chipMode = document.getElementById("chip-mode");
+    document.getElementById("mode-kontrol").textContent = modeKontrol.toUpperCase();
+    chipMode.className = modeKontrol === "terkunci" ? "chip-neo chip-merah" : (modeKontrol === "manual" ? "chip-neo chip-oranye" : "chip-neo chip-hijau");
+
+    const chipPalang = document.getElementById("chip-palang");
+    document.getElementById("status-palang").textContent = d.pintu_terbuka ? "TERBUKA" : "TERKUNCI";
+    chipPalang.className = d.pintu_terbuka ? "chip-neo chip-hijau" : "chip-neo";
+
+    const tg = d.telegram || {};
+    document.getElementById("status-telegram").textContent = tg.token_terisi ? (tg.catatan || "Aktif") : "Nonaktif (.env kosong)";
+
+    if (!toleransiTersinkron && cfg.toleransi_terlambat_menit !== undefined) {
+      document.getElementById("toleransi-menit").value = String(cfg.toleransi_terlambat_menit);
+      toleransiTersinkron = true;
+    }
+    const modeTerlambat = cfg.mode_terlambat || "menit";
+    document.getElementById("info-batas-aktif").textContent =
+      modeTerlambat === "jam"
+        ? `Aktif: batas jam ${cfg.jam_batas_terlambat || "08:00"}`
+        : `Aktif: ${cfg.toleransi_terlambat_menit ?? 15} menit sejak Mulai`;
+
+    if (d.latih_pesan) document.getElementById("pesan").textContent = d.latih_pesan;
+    if (d.aksi_pesan) document.getElementById("balasan-aksi").textContent = d.aksi_pesan;
+
+    renderAntreanAcc(d.antrean_acc || []);
+  } catch (e) {}
+}
+
+async function muatLog() {
+  try {
+    const [rLog, rStat] = await Promise.all([fetch("/api/log"), fetch("/api/ringkasan")]);
+    const d = await rLog.json();
+    const stat = await rStat.json();
+
+    document.getElementById("stat-hadir").textContent = String(stat.hadir ?? 0);
+    document.getElementById("stat-terlambat").textContent = String(stat.terlambat ?? 0);
+    document.getElementById("stat-belum").textContent = String(stat.tidak_hadir ?? 0);
+
+    const tbody = document.getElementById("log");
+    if (!Array.isArray(d) || d.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="log-kosong">Belum ada catatan kehadiran.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.map(x => {
+      const kelasPill = x.status === "TERLAMBAT" ? "pill-terlambat" : "pill-hadir";
+      return `<tr>
+        <td>${escapeHtml(x.id_siswa || "-")}</td>
+        <td><strong>${escapeHtml(x.nama)}</strong></td>
+        <td class="sel-waktu">${escapeHtml(x.waktu)}</td>
+        <td class="sel-status"><span class="pill-status ${kelasPill}">${escapeHtml(x.status)}</span></td>
+      </tr>`;
+    }).join("");
+  } catch (e) {}
+}
+
+async function mulaiPresensi() {
+  const toleransi = parseInt(document.getElementById("toleransi-menit").value || "15", 10);
+  const r = await fetch("/api/presensi/mulai", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ toleransi_terlambat_menit: isNaN(toleransi) ? 15 : toleransi })
+  });
+  const d = await r.json();
+  document.getElementById("balasan-aksi").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function tutupPresensi() {
+  const r = await fetch("/api/presensi/tutup", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ kirim_rekap: false })
+  });
+  const d = await r.json();
+  document.getElementById("balasan-aksi").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function daftar() {
+  const nama = document.getElementById("nama").value.trim();
+  const id_siswa = document.getElementById("id-siswa").value.trim();
+  if (!nama) { alert("Isi nama dulu."); return; }
+  const r = await fetch("/api/daftar", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ nama, id_siswa })
+  });
+  const d = await r.json();
+  document.getElementById("pesan").textContent = d.pesan || "";
+}
+
+async function batalDaftar() {
+  const r = await fetch("/api/daftar/batal", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("pesan").textContent = d.pesan || "";
+}
+
+async function latih() {
+  const r = await fetch("/api/latih", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("pesan").textContent = d.pesan || "";
+}
+
+async function buka() {
+  const r = await fetch("/api/buka", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("balasan-aksi").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function resetSesi() {
+  const r = await fetch("/api/reset_sesi", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("balasan-aksi").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function hapusLogKehadiran() {
+  if (!confirm("Hapus semua catatan kehadiran dari database? Data yang dihapus tidak bisa dikembalikan.")) {
+    return;
+  }
+  const r = await fetch("/api/hapus_log", { method: "POST" });
+  if (r.ok) {
+    const d = await r.json();
+    document.getElementById("pesan-log").textContent = d.pesan || "Log dihapus.";
+    await muatLog();
+    await muatStatus();
+  } else {
+    document.getElementById("pesan-log").textContent = "Gagal menghapus log kehadiran.";
+  }
+}
+
+muatSetinganKameraAwal();
+pasangPemulihanStreamKamera();
+setInterval(muatStatus, 1000);
+setInterval(muatLog, 2000);
+muatStatus();
+muatLog();
+</script>
+</body>
+</html>

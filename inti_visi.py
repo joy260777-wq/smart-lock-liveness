@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 # ---- Pengaturan Terpusat (sesuaikan dengan hasil kalibrasi) ----
-PORT_SERIAL = "COM3"          # ubah sesuai Device Manager (COM3, COM4, ...)
+PORT_SERIAL = "COM7"          # ubah sesuai Device Manager (COM3, COM4, ...)
 BAUD_SERIAL = 9600
 AMBANG_CONFIDENCE = 45       # jarak LBPH maksimal, semakin kecil semakin mirip
 AMBANG_CONFIDENCE_TOPK = 48.0
@@ -36,10 +36,10 @@ MARGIN_COSINE_SFACE = 0.08
 JEDA_REKAM_FOTO = 0.15
 
 # ---- Pengaturan Kamera (terapkan saat cv2.VideoCapture dibuka di loop_visi) ----
-INDEKS_KAMERA = 2            # 0 atau 1
+INDEKS_KAMERA = 0            # 0 atau 1
 LEBAR_KAMERA = 1280           # 640 atau 1280
 TINGGI_KAMERA = 720          # 480 atau 720
-KECERAHAN_KAMERA = 50        # 0 sampai 100
+KECERAHAN_KAMERA = 100        # 0 sampai 100
 
 
 def ambil_pengklasifikasi_wajah():

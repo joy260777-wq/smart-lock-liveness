@@ -1,14 +1,13 @@
-import json
 import os
 import sqlite3
 import threading
 import time
 import cv2
-from flask import Flask, Response, jsonify, render_template_string, request
+from flask import Flask, Response, jsonify, render_template, request
 
 from inti_visi import (
+    AMBANG_COSINE_SFACE,
     BAUD_SERIAL,
-    BERKAS_DB,
     BERKAS_DB_WAJAH,
     FOLDER_DATASET,
     INDEKS_KAMERA,
@@ -19,7 +18,6 @@ from inti_visi import (
     MIN_FRAME_KONFIRMASI,
     PORT_SERIAL,
     TINGGI_KAMERA,
-    WAKTU_TUNGGU_ULANG,
     PelacakLiveness,
     ambil_detektor_yunet,
     ambil_pengenal_sface,
@@ -37,8 +35,33 @@ from inti_visi import (
     verifikasi_wajah_sface,
 )
 from latih_model import latih_model_sface
+from penyimpanan import (
+    PENGATURAN_DEFAULT,
+    ambil_log_terbaru,
+    ambil_nama_tercatat_sesi,
+    ambil_penerima_telegram,
+    ambil_semua_pengaturan,
+    ambil_siswa_by_nama,
+    bersihkan_nama_pengguna,
+    catat_kehadiran_db,
+    cek_jam_dalam_rentang,
+    daftar_semua_siswa,
+    daftarkan_atau_perbarui_siswa,
+    hapus_penerima_telegram,
+    hapus_semua_log_db,
+    hitung_status_kehadiran,
+    muat_env_lokal,
+    ringkasan_harian,
+    siapkan_database,
+    simpan_penerima_telegram,
+    simpan_pengaturan,
+    sinkronkan_siswa_dari_dataset,
+    validasi_hhmm,
+)
+from telegram_bot import telegram_layanan
 
-app = Flask(__name__)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 
 
 class StatusSistem:
@@ -49,17 +72,28 @@ class StatusSistem:
         self.badge_tipe = "menunggu"  # menunggu | dikenali | terbuka | ditolak
         self.badge_label = "MENUNGGU"
         self.nama = "-"
+        self.skor_kemiripan = 0.0
+        self.kedipan = 0
         self.mode = "jalan"
         self.daftar_nama = ""
         self.daftar_hitung = 0
         self.latih_pesan = ""
         self.aksi_pesan = ""
         self.arduino = False
+        self.pintu_terbuka_hingga = 0.0
         self.waktu_mulai_sesi = time.strftime("%Y-%m-%d %H:%M:%S")
         self.tercatat_sesi = set()
         self.terakhir_absen = {}
+        self.antrean_acc = {}
         self.pelacak = PelacakLiveness()
         self.reset_pelacak_diminta = False
+        self.teks_sukses_terakhir = ""
+        self.tampil_info_hingga = 0.0
+        self.info_tahan_teks = ""
+        self.info_tahan_badge_tipe = "menunggu"
+        self.info_tahan_badge_label = "MENUNGGU"
+        self.info_tahan_nama = "-"
+        self.pengaturan = dict(PENGATURAN_DEFAULT)
         self.indeks_kamera = INDEKS_KAMERA
         self.lebar_kamera = LEBAR_KAMERA
         self.tinggi_kamera = TINGGI_KAMERA
@@ -75,48 +109,57 @@ arduino_bersama = {
 }
 
 
-def siapkan_database():
-    koneksi = sqlite3.connect(BERKAS_DB)
-    koneksi.execute(
-        "CREATE TABLE IF NOT EXISTS absensi "
-        "(id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        " nama TEXT, waktu TEXT, status TEXT)"
+def inisialisasi_sistem():
+    """Memuat .env, menyiapkan database SQLite, dan menyinkronkan status sesi aktif."""
+    muat_env_lokal(os.path.join(BASE_DIR, ".env"))
+    siapkan_database()
+    cfg = ambil_semua_pengaturan()
+    sesi_id = cfg.get("sesi_aktif_id", "")
+    tercatat = (
+        ambil_nama_tercatat_sesi(sesi_id)
+        if cfg.get("status_presensi") == "aktif" and sesi_id
+        else set()
     )
-    koneksi.commit()
-    koneksi.close()
+    with status.kunci:
+        status.pengaturan = cfg
+        if cfg.get("status_presensi") == "aktif" and cfg.get("waktu_mulai_presensi"):
+            status.waktu_mulai_sesi = cfg["waktu_mulai_presensi"]
+        status.tercatat_sesi = tercatat
 
 
-def catat_kehadiran(nama):
-    koneksi = sqlite3.connect(BERKAS_DB)
-    waktu = time.strftime("%Y-%m-%d %H:%M:%S")
-    koneksi.execute(
-        "INSERT INTO absensi (nama, waktu, status) VALUES (?, ?, ?)",
-        (nama, waktu, "HADIR"),
-    )
-    koneksi.commit()
-    koneksi.close()
-    print(f"Tercatat: {nama} pada {waktu}.")
-
-
-def hapus_semua_log():
-    koneksi = sqlite3.connect(BERKAS_DB)
-    koneksi.execute("DELETE FROM absensi")
-    try:
-        koneksi.execute("DELETE FROM sqlite_sequence WHERE name='absensi'")
-    except sqlite3.OperationalError:
-        pass
-    koneksi.commit()
-    koneksi.close()
+def _tahan_info_sementara(
+    badge_tipe, badge_label, teks, nama="-", durasi=2.0, sekarang=None
+):
+    if sekarang is None:
+        sekarang = time.time()
+    with status.kunci:
+        status.info_tahan_badge_tipe = badge_tipe
+        status.info_tahan_badge_label = badge_label
+        status.info_tahan_teks = teks
+        status.info_tahan_nama = nama
+        status.tampil_info_hingga = sekarang + durasi
 
 
 def reset_sesi_internal():
     waktu_baru = time.strftime("%Y-%m-%d %H:%M:%S")
+    sesi_baru = time.strftime("%Y%m%d-%H%M%S")
     with status.kunci:
+        st_pres = status.pengaturan.get("status_presensi", "belum_mulai")
         status.waktu_mulai_sesi = waktu_baru
         status.tercatat_sesi = set()
         status.terakhir_absen.clear()
+        status.antrean_acc.clear()
+        status.tampil_info_hingga = 0.0
+        status.teks_sukses_terakhir = ""
         status.pelacak.reset(hapus_sukses=True)
         status.reset_pelacak_diminta = True
+
+    if st_pres == "aktif":
+        cfg_baru = simpan_pengaturan(
+            {"sesi_aktif_id": sesi_baru, "waktu_mulai_presensi": waktu_baru}
+        )
+        with status.kunci:
+            status.pengaturan = cfg_baru
     return waktu_baru
 
 
@@ -168,10 +211,12 @@ def sinkronkan_arduino(paksa=False):
 
 def kirim_perintah_buka():
     sinkronkan_arduino(paksa=False)
+    with status.kunci:
+        status.pintu_terbuka_hingga = time.time() + 5.0
     with arduino_bersama["kunci"]:
         hubungan = arduino_bersama["hubungan"]
         if hubungan is None:
-            return "SIMULASI: kunci dibuka (Arduino belum tersambung)."
+            return "SIMULASI: palang dibuka 5 detik (Arduino belum tersambung)."
         try:
             hubungan.write(b"OPEN\n")
             balasan = hubungan.readline().decode("utf-8", errors="ignore").strip()
@@ -187,6 +232,117 @@ def kirim_perintah_buka():
             with status.kunci:
                 status.arduino = False
             return f"Koneksi serial terputus ({e}). Kembali ke mode simulasi."
+
+
+def proses_verifikasi_lolos(nama, skor_kemiripan, frame_jpg_bersih=None, sekarang=None):
+    """
+    Menjalankan aturan palang gerbang kelas 4 kasus setelah wajah & kedip lolos:
+    1. Tepat waktu -> buka palang + catat HADIR + notif Telegram.
+    2. Sudah tercatat di sesi ini (izin toilet) -> buka palang tanpa catat ulang.
+    3. Terlambat (belum tercatat & lewat batas) -> tahan palang + masuk antrean ACC.
+    4. Mode Terkunci / Manual / Di luar jam / Presensi belum mulai/ditutup -> tahan palang.
+    """
+    if sekarang is None:
+        sekarang = time.time()
+
+    with status.kunci:
+        cfg = dict(status.pengaturan)
+        sudah_hadir_sesi = nama in status.tercatat_sesi
+
+    mode_kontrol = cfg.get("mode_kontrol", "otomatis")
+
+    if mode_kontrol == "terkunci":
+        teks = "Mode Terkunci: palang tidak dapat dibuka."
+        _tahan_info_sementara("ditolak", "TERKUNCI", teks, nama, 2.0, sekarang)
+        status.pelacak.reset()
+        return False, "ditolak", "TERKUNCI", teks
+
+    if cfg.get("jam_aktif_aktif"):
+        jam_kini = time.strftime("%H:%M", time.localtime(sekarang))
+        if not cek_jam_dalam_rentang(
+            jam_kini,
+            cfg.get("jam_aktif_mulai", "06:00"),
+            cfg.get("jam_aktif_selesai", "18:00"),
+        ):
+            teks = "Di luar jam aktif pintu. Palang tetap tertutup."
+            _tahan_info_sementara("ditolak", "DI LUAR JAM", teks, nama, 2.0, sekarang)
+            status.pelacak.reset()
+            return False, "ditolak", "DI LUAR JAM", teks
+
+    if mode_kontrol == "manual":
+        teks = f"{nama} lolos verifikasi. Mode Manual: buka palang lewat tombol web."
+        _tahan_info_sementara("dikenali", "MODE MANUAL", teks, nama, 2.0, sekarang)
+        status.pelacak.reset()
+        return False, "dikenali", "MODE MANUAL", teks
+
+    st_pres = cfg.get("status_presensi", "belum_mulai")
+
+    if st_pres == "belum_mulai":
+        teks = f"{nama} dikenali (cos {skor_kemiripan:.2f}). Klik Mulai Presensi dulu."
+        _tahan_info_sementara("menunggu", "BELUM MULAI", teks, nama, 2.0, sekarang)
+        status.pelacak.reset()
+        return False, "menunggu", "BELUM MULAI", teks
+
+    if sudah_hadir_sesi:
+        kirim_perintah_buka()
+        teks = f"{nama} sudah presensi — palang terbuka (izin keluar/masuk)."
+        with status.kunci:
+            status.teks_sukses_terakhir = teks
+        status.pelacak.tandai_sukses(nama, sekarang)
+        return True, "terbuka", "TERBUKA", teks
+
+    if st_pres == "ditutup":
+        teks = "Presensi sudah ditutup. Palang tidak terbuka otomatis."
+        _tahan_info_sementara("ditolak", "PRESENSI DITUTUP", teks, nama, 2.0, sekarang)
+        status.pelacak.reset()
+        return False, "ditolak", "PRESENSI DITUTUP", teks
+
+    status_hadir = hitung_status_kehadiran(cfg, sekarang)
+
+    if status_hadir == "HADIR":
+        kirim_perintah_buka()
+        hasil = catat_kehadiran_db(
+            nama, "HADIR", skor_kemiripan, cfg.get("sesi_aktif_id", "")
+        )
+        with status.kunci:
+            status.tercatat_sesi.add(nama)
+            status.terakhir_absen[nama] = sekarang
+            status.antrean_acc.pop(nama, None)
+            teks = f"{nama} HADIR (cos {skor_kemiripan:.2f}). Palang terbuka."
+            status.teks_sukses_terakhir = teks
+        telegram_layanan.kirim_notifikasi_akses_async(
+            nama,
+            hasil["id_siswa"],
+            hasil["waktu"],
+            "HADIR",
+            skor_kemiripan,
+            frame_jpg_bersih,
+        )
+        status.pelacak.tandai_sukses(nama, sekarang)
+        return True, "terbuka", "TERBUKA", teks
+
+    siswa = ambil_siswa_by_nama(nama)
+    id_siswa = siswa["id_siswa"] if siswa else ""
+    waktu_minta = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(sekarang))
+    with status.kunci:
+        entri_lama = status.antrean_acc.get(nama)
+        sudah_notif = bool(entri_lama and entri_lama.get("sudah_notif"))
+        status.antrean_acc[nama] = {
+            "nama": nama,
+            "id_siswa": id_siswa,
+            "skor": float(skor_kemiripan),
+            "waktu_minta": waktu_minta,
+            "frame_jpg": frame_jpg_bersih,
+            "sudah_notif": True,
+        }
+    if not sudah_notif:
+        telegram_layanan.kirim_notifikasi_terlambat_async(
+            nama, id_siswa, waktu_minta, skor_kemiripan, frame_jpg_bersih
+        )
+    teks = f"{nama} TERLAMBAT — Palang ditahan, menunggu ACC guru/dosen!"
+    _tahan_info_sementara("dikenali", "MENUNGGU ACC", teks, nama, 2.5, sekarang)
+    status.pelacak.reset()
+    return False, "dikenali", "MENUNGGU ACC", teks
 
 
 def muat_model():
@@ -211,10 +367,24 @@ def buka_kamera(indeks, lebar, tinggi, kecerahan):
     return kamera
 
 
+def _gambar_hud_bar(frame, teks):
+    lebar = frame.shape[1]
+    cv2.rectangle(frame, (0, 0), (lebar, 38), (17, 17, 17), -1)
+    cv2.putText(
+        frame,
+        teks,
+        (10, 26),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.65,
+        (255, 255, 255),
+        2,
+    )
+
+
 def loop_visi():
     pengklasifikasi_mata = ambil_pengklasifikasi_mata()
     clahe = buat_clahe()
-    siapkan_database()
+    inisialisasi_sistem()
     sinkronkan_arduino(paksa=True)
 
     detektor_yunet, pengenal_sf, database_wajah = muat_model()
@@ -280,6 +450,8 @@ def loop_visi():
                 status.badge_tipe = "ditolak"
                 status.badge_label = "KAMERA GAGAL"
                 status.nama = "-"
+                status.skor_kemiripan = 0.0
+                status.kedipan = 0
             if sekarang - terakhir_coba_kamera >= 5.0:
                 kamera = buka_kamera(
                     indeks_aktif, lebar_aktif, tinggi_aktif, kecerahan_aktif
@@ -316,11 +488,19 @@ def loop_visi():
         with status.kunci:
             mode = status.mode
             daftar_nama = status.daftar_nama
+            teks_sukses_tahan = status.teks_sukses_terakhir
+            tampil_info_hingga = status.tampil_info_hingga
+            info_tahan_teks = status.info_tahan_teks
+            info_tahan_tipe = status.info_tahan_badge_tipe
+            info_tahan_label = status.info_tahan_badge_label
+            info_tahan_nama = status.info_tahan_nama
 
         teks = "Menunggu wajah..."
         badge_tipe = "menunggu"
         badge_label = "MENUNGGU"
         nama_saat_ini = "-"
+        skor_saat_ini = 0.0
+        kedipan_saat_ini = pelacak.kedipan
 
         if detektor_yunet is None or pengenal_sf is None:
             teks = "Model YuNet/SFace belum tersedia."
@@ -370,9 +550,15 @@ def loop_visi():
                 )
         elif pelacak.sedang_tampil_sukses(sekarang):
             nama_saat_ini = pelacak.nama_sukses
-            teks = f"{pelacak.nama_sukses} dikenali, kedip OK. Kunci terbuka."
+            teks = teks_sukses_tahan or f"{pelacak.nama_sukses} dikenali, kedip OK. Palang terbuka."
             badge_tipe = "terbuka"
             badge_label = "TERBUKA"
+            kedipan_saat_ini = 1
+        elif sekarang < tampil_info_hingga:
+            nama_saat_ini = info_tahan_nama
+            teks = info_tahan_teks
+            badge_tipe = info_tahan_tipe
+            badge_label = info_tahan_label
         else:
             wajah_list = deteksi_wajah_yunet(detektor_yunet, frame_optimal)
             face_row, kotak = pilih_wajah_terbesar_yunet(
@@ -391,6 +577,7 @@ def loop_visi():
                         database_wajah,
                         nama_aktif=pelacak.nama_aktif,
                     )
+                    skor_saat_ini = float(skor_kemiripan)
                     if nama_cocok is not None:
                         if nama_cocok == kandidat_nama:
                             hitung_konfirmasi += 1
@@ -410,32 +597,24 @@ def loop_visi():
                             lolos, sisa, gagal_waktu = pelacak.perbarui(
                                 abu_clahe, (x, y, w, h), pengklasifikasi_mata, nama
                             )
+                            kedipan_saat_ini = pelacak.kedipan
+                            cv2.putText(
+                                frame,
+                                f"{nama} | cos:{skor_saat_ini:.2f} | kedip:{kedipan_saat_ini}",
+                                (x, max(58, y - 10)),
+                                cv2.FONT_HERSHEY_SIMPLEX,
+                                0.58,
+                                (0, 255, 0),
+                                2,
+                            )
                             if lolos:
-                                kirim_perintah_buka()
-                                with status.kunci:
-                                    sudah_hadir_sesi = nama in status.tercatat_sesi
-                                    lewat_cooldown = (
-                                        sekarang - status.terakhir_absen.get(nama, 0)
-                                        > WAKTU_TUNGGU_ULANG
-                                    )
-                                    perlu_catat = (not sudah_hadir_sesi) and lewat_cooldown
-                                    if perlu_catat:
-                                        status.tercatat_sesi.add(nama)
-                                        status.terakhir_absen[nama] = sekarang
-                                if perlu_catat:
-                                    catat_kehadiran(nama)
-                                pelacak.tandai_sukses(nama, sekarang)
+                                ok_jpg, buf_jpg = cv2.imencode(".jpg", frame)
+                                frame_jpg_bersih = buf_jpg.tobytes() if ok_jpg else None
+                                _, badge_tipe, badge_label, teks = proses_verifikasi_lolos(
+                                    nama, skor_saat_ini, frame_jpg_bersih, sekarang
+                                )
                                 kandidat_nama = None
                                 hitung_konfirmasi = 0
-                                if sudah_hadir_sesi:
-                                    teks = (
-                                        f"{nama} dikenali, kedip OK. Kunci terbuka "
-                                        "(sudah tercatat di sesi ini)."
-                                    )
-                                else:
-                                    teks = f"{nama} dikenali, kedip OK. Kunci terbuka."
-                                badge_tipe = "terbuka"
-                                badge_label = "TERBUKA"
                             elif gagal_waktu:
                                 teks = "Liveness gagal. Foto atau wajah diam ditolak."
                                 badge_tipe = "ditolak"
@@ -445,7 +624,7 @@ def loop_visi():
                                 hitung_konfirmasi = 0
                             else:
                                 teks = (
-                                    f"{nama} dikenali. Silakan berkedip "
+                                    f"{nama} (cos {skor_saat_ini:.2f}) — silakan berkedip "
                                     f"({sisa:.1f} detik)."
                                 )
                                 badge_tipe = "dikenali"
@@ -454,7 +633,16 @@ def loop_visi():
                             cv2.rectangle(
                                 frame, (x, y), (x + w, y + h), (0, 200, 255), 2
                             )
-                            teks = "Memverifikasi wajah..."
+                            cv2.putText(
+                                frame,
+                                f"Verifikasi... cos:{skor_saat_ini:.2f}",
+                                (x, max(58, y - 10)),
+                                cv2.FONT_HERSHEY_SIMPLEX,
+                                0.58,
+                                (0, 200, 255),
+                                2,
+                            )
+                            teks = f"Memverifikasi wajah... (cos {skor_saat_ini:.2f})"
                             badge_tipe = "menunggu"
                             badge_label = "MEMVERIFIKASI"
                     else:
@@ -464,7 +652,16 @@ def loop_visi():
                         cv2.rectangle(
                             frame, (x, y), (x + w, y + h), (0, 0, 255), 2
                         )
-                        teks = "Wajah tidak dikenal."
+                        cv2.putText(
+                            frame,
+                            f"Tidak dikenal | cos:{skor_saat_ini:.2f}",
+                            (x, max(58, y - 10)),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.58,
+                            (0, 0, 255),
+                            2,
+                        )
+                        teks = f"Wajah tidak dikenal (cos {skor_saat_ini:.2f})."
                         badge_tipe = "ditolak"
                         badge_label = "DITOLAK"
                 else:
@@ -478,15 +675,7 @@ def loop_visi():
                 hitung_konfirmasi = 0
                 pelacak.reset()
 
-        cv2.putText(
-            frame,
-            teks,
-            (10, 30),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.7,
-            (255, 255, 255),
-            2,
-        )
+        _gambar_hud_bar(frame, teks)
         sukses, jpg = cv2.imencode(".jpg", frame)
         if sukses:
             with status.kunci:
@@ -495,682 +684,19 @@ def loop_visi():
                 status.badge_tipe = badge_tipe
                 status.badge_label = badge_label
                 status.nama = nama_saat_ini
+                status.skor_kemiripan = skor_saat_ini
+                status.kedipan = kedipan_saat_ini
         time.sleep(0.03)
-
-
-HALAMAN = """
-<!DOCTYPE html>
-<html lang="id">
-<head>
-<meta charset="utf-8">
-<title>Smart Lock Liveness — Anime Neobrutalisme</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: "Arial Black", Impact, "Trebuchet MS", sans-serif;
-    background-color: #f6eedc;
-    color: #111111;
-    margin: 0;
-    padding: 12px 16px;
-  }
-  .bungkus {
-    max-width: 1240px;
-    width: 100%;
-    margin: 0 auto;
-  }
-  .header-neo {
-    background-color: #b794f4;
-    border: 3px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    padding: 10px 16px;
-    margin-bottom: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .header-kiri {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-  }
-  h1 {
-    font-size: 20px;
-    margin: 0 0 3px 0;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    color: #111111;
-  }
-  p.sub {
-    margin: 0;
-    font-size: 12px;
-    font-weight: bold;
-    color: #111111;
-  }
-  .header-meta {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .chip-neo {
-    border: 2.5px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: 900;
-    text-transform: uppercase;
-    background-color: #fff8e7;
-    color: #111111;
-  }
-  .chip-biru { background-color: #63b3ed; }
-  .chip-oranye { background-color: #ff9f43; }
-
-  .grid-utama {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 14px;
-    align-items: stretch;
-  }
-  @media (max-width: 920px) {
-    .grid-utama { grid-template-columns: 1fr; }
-  }
-  .kolom {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-width: 0;
-  }
-
-  .kartu {
-    border: 3px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    padding: 14px;
-    background-color: #fff8e7;
-  }
-  .kartu-biru { background-color: #63b3ed; }
-  .kartu-ungu { background-color: #b794f4; }
-  .kartu-oranye { background-color: #ff9f43; }
-  .kartu-krem { background-color: #fff8e7; }
-
-  .kartu h2 {
-    margin: 0 0 10px 0;
-    font-size: 15px;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    border-bottom: 2.5px solid #111111;
-    padding-bottom: 5px;
-    color: #111111;
-  }
-
-  .bingkai-video {
-    border: 3px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    background-color: #111111;
-    overflow: hidden;
-  }
-  .bingkai-video img {
-    width: 100%;
-    max-height: 420px;
-    object-fit: contain;
-    display: block;
-    background-color: #111111;
-  }
-
-  .baris-status {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 10px 0 6px 0;
-    flex-wrap: wrap;
-  }
-  .badge {
-    border: 2.5px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    padding: 5px 11px;
-    font-size: 12px;
-    font-weight: 900;
-    text-transform: uppercase;
-    color: #111111;
-  }
-  .badge-menunggu { background-color: #fff8e7; }
-  .badge-dikenali { background-color: #ff9f43; }
-  .badge-terbuka { background-color: #68d391; }
-  .badge-ditolak { background-color: #fc8181; }
-
-  #status {
-    font-size: 15px;
-    font-weight: 900;
-    color: #111111;
-  }
-  .info-baris {
-    font-size: 13px;
-    font-weight: bold;
-    color: #111111;
-    line-height: 1.5;
-  }
-
-  .form-baris {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-  input[type="text"] {
-    flex: 1;
-    min-width: 140px;
-    font-family: "Arial Black", "Trebuchet MS", sans-serif;
-    font-size: 13px;
-    padding: 8px 10px;
-    border: 2.5px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    background-color: #fff8e7;
-    color: #111111;
-  }
-  select {
-    font-family: "Arial Black", "Trebuchet MS", sans-serif;
-    font-size: 13px;
-    padding: 8px 10px;
-    border: 2.5px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    background-color: #fff8e7;
-    color: #111111;
-  }
-  input[type="range"] {
-    accent-color: #111111;
-    cursor: pointer;
-    vertical-align: middle;
-  }
-
-  button {
-    font-family: "Arial Black", Impact, "Trebuchet MS", sans-serif;
-    font-size: 12px;
-    text-transform: uppercase;
-    padding: 8px 12px;
-    border: 2.5px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    background-color: #63b3ed;
-    color: #111111;
-    cursor: pointer;
-    transition: transform 0.05s ease;
-  }
-  button:hover {
-    background-color: #ff9f43;
-  }
-  button:active {
-    transform: translate(2px, 2px);
-    box-shadow: 2px 2px 0px #111111;
-  }
-  .btn-ungu { background-color: #b794f4; }
-  .btn-oranye { background-color: #ff9f43; }
-  .btn-krem { background-color: #fff8e7; }
-
-  .setingan-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-bottom: 10px;
-  }
-  @media (max-width: 600px) {
-    .setingan-grid { grid-template-columns: 1fr; }
-  }
-  .field-neo {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 13px;
-    font-weight: 900;
-  }
-  .catatan-kecil {
-    font-size: 12px;
-    font-weight: bold;
-    margin-top: 8px;
-    color: #111111;
-  }
-
-  .kartu-log {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 220px;
-  }
-  .kartu-kepala {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin: 0 0 10px 0;
-    border-bottom: 2.5px solid #111111;
-    padding-bottom: 6px;
-  }
-  .kartu-kepala h2 {
-    margin: 0;
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-  .btn-kecil {
-    font-size: 11px;
-    padding: 5px 10px;
-    white-space: nowrap;
-  }
-
-  .tabel-bungkus {
-    flex: 1;
-    min-height: 150px;
-    max-height: 350px;
-    overflow-y: auto;
-    overflow-x: auto;
-    border: 2.5px solid #111111;
-    box-shadow: 4px 4px 0px #111111;
-    background-color: #fff8e7;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-    font-size: 12px;
-  }
-  th, td {
-    text-align: left;
-    padding: 7px 9px;
-    border-bottom: 2px solid #111111;
-    color: #111111;
-    vertical-align: middle;
-  }
-  thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background-color: #b794f4;
-    font-weight: 900;
-    text-transform: uppercase;
-    border-bottom: 2.5px solid #111111;
-  }
-  .col-nama { width: 34%; }
-  .col-waktu { width: 46%; }
-  .col-status { width: 20%; text-align: center; }
-  td.sel-nama {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  td.sel-waktu {
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-  td.sel-status {
-    text-align: center;
-    white-space: nowrap;
-  }
-  .log-kosong {
-    text-align: center;
-    padding: 20px 10px;
-    font-weight: 900;
-    color: #111111;
-  }
-  tr:last-child td {
-    border-bottom: none;
-  }
-
-  .pesan-kotak {
-    margin-top: 10px;
-    padding: 8px 10px;
-    border: 2px solid #111111;
-    background-color: #fff8e7;
-    font-size: 12px;
-    font-weight: 900;
-    color: #111111;
-  }
-  .pesan-kotak:empty {
-    display: none;
-  }
-</style>
-</head>
-<body>
-<div class="bungkus">
-
-  <header class="header-neo">
-    <div class="header-kiri">
-      <div>
-        <h1>Absensi &amp; Kunci Ruangan Anti Foto</h1>
-        <p class="sub">Pengenalan Wajah YuNet + SFace + Deteksi Kedip Liveness &middot; Sesi Mulai: <span id="jam-sesi">-</span></p>
-      </div>
-    </div>
-    <div class="header-meta">
-      <span class="chip-neo chip-biru">Arduino: <span id="arduino">?</span></span>
-      <span class="chip-neo chip-oranye">Mode: <span id="mode">jalan</span></span>
-      <span class="chip-neo">Rekam: <span id="progres">0/30 foto</span></span>
-    </div>
-  </header>
-
-  <div class="grid-utama">
-    <div class="kolom">
-      <section class="kartu kartu-biru">
-        <h2>Kamera Langsung &amp; Status Liveness</h2>
-        <div class="bingkai-video">
-          <img id="kamera-stream" src="/video_feed" alt="Video live">
-        </div>
-        <div class="baris-status">
-          <span id="badge" class="badge badge-menunggu">MENUNGGU</span>
-          <span id="status">Memuat...</span>
-        </div>
-        <div class="info-baris">
-          Wajah Terdeteksi: <span id="nama-wajah">-</span> &middot;
-          Mulai Sesi: <span id="jam-sesi-detail">-</span>
-        </div>
-      </section>
-
-      <section class="kartu kartu-krem">
-        <h2>Setingan Kamera</h2>
-        <div class="setingan-grid">
-          <div class="field-neo">
-            <label for="kamera-indeks">Pilih Kamera</label>
-            <select id="kamera-indeks" onchange="simpanSetinganKamera()">
-              <option value="0">Kamera 0</option>
-              <option value="1">Kamera 1</option>
-              <option value="2">Kamera 2</option>
-            </select>
-          </div>
-          <div class="field-neo">
-            <label for="kamera-resolusi">Resolusi</label>
-            <select id="kamera-resolusi" onchange="simpanSetinganKamera()">
-              <option value="640x480">640x480</option>
-              <option value="1280x720">1280x720</option>
-            </select>
-          </div>
-        </div>
-        <div class="field-neo">
-          <label for="kamera-kecerahan">Kecerahan: <span id="nilai-kecerahan">50</span> / 100</label>
-          <input id="kamera-kecerahan" type="range" min="0" max="100" value="50"
-                 oninput="updateLabelKecerahan()" onchange="simpanSetinganKamera()">
-        </div>
-        <div class="catatan-kecil" id="info-setingan-kamera">
-          Setingan tersimpan ke inti_visi.py dan langsung diterapkan ke kamera (tetap tersimpan saat restart app.py).
-        </div>
-      </section>
-    </div>
-
-    <div class="kolom">
-      <section class="kartu kartu-ungu">
-        <h2>Daftar Wajah</h2>
-        <div class="form-baris">
-          <input id="nama" type="text" placeholder="Nama orang">
-          <button class="btn-oranye" onclick="daftar()">Mulai Rekam (30 foto)</button>
-        </div>
-        <div id="pesan" class="pesan-kotak"></div>
-      </section>
-
-      <section class="kartu kartu-oranye">
-        <h2>Latih Model &amp; Buka Kunci Uji Servo</h2>
-        <div class="form-baris">
-          <button class="btn-ungu" onclick="latih()">Latih Model</button>
-          <button class="btn-krem" onclick="buka()">Buka Kunci Uji Servo</button>
-          <button class="btn-krem" onclick="resetSesi()">Reset Sesi</button>
-        </div>
-        <div id="balasan-aksi" class="pesan-kotak"></div>
-      </section>
-
-      <section class="kartu kartu-krem kartu-log">
-        <div class="kartu-kepala">
-          <h2>Log Kehadiran</h2>
-          <button class="btn-oranye btn-kecil" onclick="hapusLogKehadiran()">Hapus Log Kehadiran</button>
-        </div>
-        <div class="tabel-bungkus">
-          <table>
-            <colgroup>
-              <col class="col-nama">
-              <col class="col-waktu">
-              <col class="col-status">
-            </colgroup>
-            <thead>
-              <tr><th>Nama</th><th>Waktu</th><th class="col-status">Status</th></tr>
-            </thead>
-            <tbody id="log"></tbody>
-          </table>
-        </div>
-        <div id="pesan-log" class="pesan-kotak"></div>
-      </section>
-    </div>
-  </div>
-
-</div>
-
-<script>
-const KUNCI_SETINGAN_KAMERA = "ppvr_setingan_kamera_v2";
-let terakhirFrameBerubah = Date.now();
-let cekMacetTimer = null;
-
-async function muatSetinganKameraAwal() {
-  try {
-    const r = await fetch("/api/setingan_kamera");
-    if (r.ok) {
-      const cfg = await r.json();
-      if (cfg.indeks !== undefined) {
-        document.getElementById("kamera-indeks").value = String(cfg.indeks);
-      }
-      if (cfg.resolusi) {
-        document.getElementById("kamera-resolusi").value = cfg.resolusi;
-      }
-      if (cfg.kecerahan !== undefined) {
-        document.getElementById("kamera-kecerahan").value = String(cfg.kecerahan);
-      }
-      updateLabelKecerahan();
-      return;
-    }
-  } catch (e) {}
-
-  const tersimpan = localStorage.getItem(KUNCI_SETINGAN_KAMERA);
-  if (tersimpan) {
-    try {
-      const cfg = JSON.parse(tersimpan);
-      if (cfg.indeks !== undefined) {
-        document.getElementById("kamera-indeks").value = String(cfg.indeks);
-      }
-      if (cfg.resolusi) {
-        document.getElementById("kamera-resolusi").value = cfg.resolusi;
-      }
-      if (cfg.kecerahan !== undefined) {
-        document.getElementById("kamera-kecerahan").value = String(cfg.kecerahan);
-      }
-    } catch (e) {}
-  }
-  updateLabelKecerahan();
-}
-
-function updateLabelKecerahan() {
-  const val = document.getElementById("kamera-kecerahan").value;
-  document.getElementById("nilai-kecerahan").textContent = val;
-}
-
-async function simpanSetinganKamera() {
-  const indeks = parseInt(document.getElementById("kamera-indeks").value, 10);
-  const resolusi = document.getElementById("kamera-resolusi").value;
-  const kecerahan = parseInt(document.getElementById("kamera-kecerahan").value, 10);
-  updateLabelKecerahan();
-  localStorage.setItem(
-    KUNCI_SETINGAN_KAMERA,
-    JSON.stringify({ indeks, resolusi, kecerahan })
-  );
-  const infoEl = document.getElementById("info-setingan-kamera");
-  infoEl.textContent = "Menyimpan dan memuat ulang kamera...";
-  try {
-    const r = await fetch("/api/setingan_kamera", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ indeks, resolusi, kecerahan })
-    });
-    const d = await r.json();
-    infoEl.textContent =
-      d.pesan || `Tersimpan (${indeks}, ${resolusi}, kecerahan ${kecerahan}).`;
-    if (r.ok) {
-      setTimeout(muatUlangStreamKamera, 600);
-    }
-  } catch (e) {
-    infoEl.textContent =
-      `Gagal menghubungi server. Tersimpan lokal (${indeks}, ${resolusi}, kecerahan ${kecerahan}).`;
-  }
-}
-
-function muatUlangStreamKamera() {
-  const img = document.getElementById("kamera-stream");
-  if (!img) return;
-  terakhirFrameBerubah = Date.now();
-  img.src = "/video_feed?t=" + Date.now();
-}
-
-function pasangPemulihanStreamKamera() {
-  const img = document.getElementById("kamera-stream");
-  if (!img) return;
-
-  img.addEventListener("load", function() {
-    terakhirFrameBerubah = Date.now();
-  });
-
-  img.addEventListener("error", function() {
-    setTimeout(muatUlangStreamKamera, 500);
-  });
-
-  if (cekMacetTimer) clearInterval(cekMacetTimer);
-  cekMacetTimer = setInterval(function() {
-    const selisih = Date.now() - terakhirFrameBerubah;
-    if (selisih > 4000 || img.complete === false || img.naturalWidth === 0) {
-      muatUlangStreamKamera();
-    }
-  }, 2000);
-}
-
-async function muatStatus() {
-  try {
-    const r = await fetch("/api/status");
-    const d = await r.json();
-    document.getElementById("status").textContent = d.teks;
-    document.getElementById("mode").textContent = d.mode;
-    document.getElementById("nama-wajah").textContent = d.nama || "-";
-    document.getElementById("arduino").textContent =
-      d.arduino ? "tersambung" : "simulasi";
-    const jml = d.jumlah_foto || 30;
-    document.getElementById("progres").textContent =
-      `${d.daftar_hitung || 0}/${jml} foto`;
-
-    const sesiTeks = d.waktu_mulai_sesi || "-";
-    document.getElementById("jam-sesi").textContent = sesiTeks;
-    document.getElementById("jam-sesi-detail").textContent = sesiTeks;
-
-    const badge = document.getElementById("badge");
-    badge.textContent = d.badge_label || "MENUNGGU";
-    badge.className = `badge badge-${d.badge_tipe || "menunggu"}`;
-
-    if (d.latih_pesan) {
-      document.getElementById("pesan").textContent = d.latih_pesan;
-    }
-    if (d.aksi_pesan) {
-      document.getElementById("balasan-aksi").textContent = d.aksi_pesan;
-    }
-  } catch (e) {}
-}
-
-function escapeHtml(teks) {
-  return String(teks ?? "").replace(/[&<>"']/g, function(c) {
-    return {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    }[c];
-  });
-}
-
-async function muatLog() {
-  try {
-    const r = await fetch("/api/log");
-    const d = await r.json();
-    const tbody = document.getElementById("log");
-    if (!Array.isArray(d) || d.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="3" class="log-kosong">Belum ada catatan kehadiran.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = d.map(
-      x => `<tr><td class="sel-nama" title="${escapeHtml(x.nama)}">${escapeHtml(x.nama)}</td><td class="sel-waktu">${escapeHtml(x.waktu)}</td><td class="sel-status">${escapeHtml(x.status)}</td></tr>`
-    ).join("");
-  } catch (e) {}
-}
-
-async function daftar() {
-  const nama = document.getElementById("nama").value.trim();
-  if (!nama) { alert("Isi nama dulu."); return; }
-  const r = await fetch("/api/daftar", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({nama})
-  });
-  const d = await r.json();
-  document.getElementById("pesan").textContent = d.pesan;
-}
-
-async function latih() {
-  const r = await fetch("/api/latih", {method: "POST"});
-  const d = await r.json();
-  document.getElementById("pesan").textContent = d.pesan;
-}
-
-async function buka() {
-  const r = await fetch("/api/buka", {method: "POST"});
-  const d = await r.json();
-  document.getElementById("balasan-aksi").textContent = d.pesan;
-}
-
-async function resetSesi() {
-  const waktuBaru = new Date().toISOString().replace("T", " ").slice(0, 19);
-  const r = await fetch("/api/reset_sesi", {method: "POST"});
-  if (r.ok) {
-    const d = await r.json();
-    const mulai = d.waktu_mulai_sesi || waktuBaru;
-    document.getElementById("jam-sesi").textContent = mulai;
-    document.getElementById("jam-sesi-detail").textContent = mulai;
-    document.getElementById("balasan-aksi").textContent =
-      d.pesan || ("Sesi direset. Mulai sesi: " + mulai);
-  } else {
-    const statusFallbackMsg = "Sesi direset secara lokal. Mulai sesi: " + waktuBaru;
-    document.getElementById("jam-sesi").textContent = waktuBaru;
-    document.getElementById("jam-sesi-detail").textContent = waktuBaru;
-    document.getElementById("balasan-aksi").textContent = statusFallbackMsg;
-  }
-}
-
-async function hapusLogKehadiran() {
-  if (!confirm("Hapus semua catatan kehadiran dari database? Data yang dihapus tidak bisa dikembalikan.")) {
-    return;
-  }
-  const r = await fetch("/api/hapus_log", {method: "POST"});
-  if (r.ok) {
-    const d = await r.json();
-    document.getElementById("pesan-log").textContent =
-      d.pesan || "Semua log kehadiran berhasil dihapus.";
-    await muatLog();
-  } else {
-    document.getElementById("pesan-log").textContent =
-      "Gagal menghapus log kehadiran.";
-  }
-}
-
-muatSetinganKameraAwal();
-pasangPemulihanStreamKamera();
-setInterval(muatStatus, 1000);
-setInterval(muatLog, 2000);
-muatStatus();
-muatLog();
-</script>
-</body>
-</html>
-"""
 
 
 @app.route("/")
 def beranda():
-    return render_template_string(HALAMAN)
+    return render_template("dashboard.html")
+
+
+@app.route("/kontrol")
+def halaman_kontrol():
+    return render_template("kontrol.html")
 
 
 @app.route("/video_feed")
@@ -1193,12 +719,26 @@ def video_feed():
 
 @app.route("/api/status")
 def api_status():
+    sekarang = time.time()
     with status.kunci:
+        antrean_list = [
+            {
+                "nama": v["nama"],
+                "id_siswa": v["id_siswa"],
+                "skor": round(v["skor"], 3),
+                "waktu_minta": v["waktu_minta"],
+            }
+            for v in status.antrean_acc.values()
+        ]
+        pintu_terbuka = sekarang < status.pintu_terbuka_hingga
         return jsonify({
             "teks": status.teks,
             "badge_tipe": status.badge_tipe,
             "badge_label": status.badge_label,
             "nama": status.nama,
+            "skor_kemiripan": round(status.skor_kemiripan, 3),
+            "ambang_sface": AMBANG_COSINE_SFACE,
+            "kedipan": status.kedipan,
             "mode": status.mode,
             "daftar_nama": status.daftar_nama,
             "daftar_hitung": status.daftar_hitung,
@@ -1206,38 +746,65 @@ def api_status():
             "latih_pesan": status.latih_pesan,
             "aksi_pesan": status.aksi_pesan,
             "arduino": status.arduino,
+            "pintu_terbuka": pintu_terbuka,
             "waktu_mulai_sesi": status.waktu_mulai_sesi,
+            "pengaturan": dict(status.pengaturan),
+            "antrean_acc": antrean_list,
+            "telegram": telegram_layanan.info_status(),
         })
 
 
 @app.route("/api/log")
 def api_log():
-    koneksi = sqlite3.connect(BERKAS_DB)
-    koneksi.row_factory = sqlite3.Row
-    baris = koneksi.execute(
-        "SELECT nama, waktu, status FROM absensi ORDER BY id DESC LIMIT 20"
-    ).fetchall()
-    koneksi.close()
-    return jsonify([dict(b) for b in baris])
+    return jsonify(ambil_log_terbaru(limit=50))
+
+
+@app.route("/api/ringkasan")
+def api_ringkasan():
+    return jsonify(ringkasan_harian())
 
 
 @app.route("/api/daftar", methods=["POST"])
 def api_daftar():
-    nama = request.json.get("nama", "").strip()
+    data = request.get_json(silent=True) or {}
+    nama = bersihkan_nama_pengguna(data.get("nama", ""))
+    id_siswa = str(data.get("id_siswa", "")).strip()
     if not nama:
-        return jsonify({"pesan": "Nama kosong."}), 400
+        return jsonify({"pesan": "Nama kosong atau tidak valid."}), 400
+    try:
+        siswa = daftarkan_atau_perbarui_siswa(nama, id_siswa=id_siswa)
+    except ValueError as e:
+        return jsonify({"pesan": str(e)}), 400
+
     with status.kunci:
         status.mode = "daftar"
-        status.daftar_nama = nama
+        status.daftar_nama = siswa["nama"]
         status.daftar_hitung = 0
         status.latih_pesan = ""
-    return jsonify({"pesan": f"Merekam {nama} (0/{JUMLAH_FOTO} foto)..."})
+    return jsonify({
+        "pesan": f"Merekam {siswa['nama']} ({siswa['id_siswa']}) — 0/{JUMLAH_FOTO} foto...",
+        "siswa": siswa,
+    })
+
+
+@app.route("/api/daftar/batal", methods=["POST"])
+def api_daftar_batal():
+    with status.kunci:
+        nama_batal = status.daftar_nama
+        status.mode = "jalan"
+        status.daftar_hitung = 0
+        pesan = (
+            f"Perekaman {nama_batal} dibatalkan." if nama_batal else "Perekaman dibatalkan."
+        )
+        status.latih_pesan = pesan
+    return jsonify({"pesan": pesan})
 
 
 @app.route("/api/latih", methods=["POST"])
 def api_latih():
     def kerja():
         pesan = latih_model_sface()
+        sinkronkan_siswa_dari_dataset()
         with status.kunci:
             status.latih_pesan = pesan
 
@@ -1247,10 +814,126 @@ def api_latih():
 
 @app.route("/api/buka", methods=["POST"])
 def api_buka():
+    with status.kunci:
+        mode_kontrol = status.pengaturan.get("mode_kontrol", "otomatis")
+    if mode_kontrol == "terkunci":
+        pesan = "Mode Terkunci aktif. Ubah mode ke Otomatis atau Manual dulu untuk membuka palang."
+        with status.kunci:
+            status.aksi_pesan = pesan
+        return jsonify({"pesan": pesan, "ok": False}), 403
+
     pesan = kirim_perintah_buka()
     with status.kunci:
         status.aksi_pesan = pesan
-    return jsonify({"pesan": pesan})
+    return jsonify({"pesan": pesan, "ok": True})
+
+
+@app.route("/api/presensi/mulai", methods=["POST"])
+def api_presensi_mulai():
+    data = request.get_json(silent=True) or {}
+    pembaruan = {}
+    if "mode_terlambat" in data:
+        m = str(data.get("mode_terlambat", "")).strip().lower()
+        if m in ("menit", "jam"):
+            pembaruan["mode_terlambat"] = m
+    if "toleransi_terlambat_menit" in data:
+        try:
+            tol = max(0, min(1440, int(data.get("toleransi_terlambat_menit", 15))))
+            pembaruan["toleransi_terlambat_menit"] = tol
+        except (TypeError, ValueError):
+            return jsonify({"pesan": "Toleransi menit harus berupa angka."}), 400
+    if "jam_batas_terlambat" in data:
+        pembaruan["jam_batas_terlambat"] = validasi_hhmm(
+            data.get("jam_batas_terlambat"), "08:00"
+        )
+
+    waktu_baru = time.strftime("%Y-%m-%d %H:%M:%S")
+    sesi_baru = time.strftime("%Y%m%d-%H%M%S")
+    pembaruan.update({
+        "status_presensi": "aktif",
+        "sesi_aktif_id": sesi_baru,
+        "waktu_mulai_presensi": waktu_baru,
+    })
+    cfg_baru = simpan_pengaturan(pembaruan)
+
+    with status.kunci:
+        status.pengaturan = cfg_baru
+        status.waktu_mulai_sesi = waktu_baru
+        status.tercatat_sesi = set()
+        status.terakhir_absen.clear()
+        status.antrean_acc.clear()
+        status.tampil_info_hingga = 0.0
+        status.teks_sukses_terakhir = ""
+        status.pelacak.reset(hapus_sukses=True)
+        status.reset_pelacak_diminta = True
+        pesan = f"Presensi dimulai pada {waktu_baru}."
+        status.aksi_pesan = pesan
+
+    return jsonify({"ok": True, "pesan": pesan, "pengaturan": cfg_baru})
+
+
+@app.route("/api/presensi/tutup", methods=["POST"])
+def api_presensi_tutup():
+    data = request.get_json(silent=True) or {}
+    kirim_rekap = bool(data.get("kirim_rekap", False))
+    cfg_baru = simpan_pengaturan({"status_presensi": "ditutup"})
+    with status.kunci:
+        status.pengaturan = cfg_baru
+        status.antrean_acc.clear()
+        status.tampil_info_hingga = 0.0
+    pesan = "Presensi ditutup."
+    if kirim_rekap:
+        hasil_rekap = telegram_layanan.kirim_rekap_harian()
+        pesan += f" {hasil_rekap['pesan']}"
+    with status.kunci:
+        status.aksi_pesan = pesan
+    return jsonify({"ok": True, "pesan": pesan, "pengaturan": cfg_baru})
+
+
+@app.route("/api/acc_terlambat", methods=["POST"])
+def api_acc_terlambat():
+    data = request.get_json(silent=True) or {}
+    nama = str(data.get("nama", "")).strip()
+    aksi = str(data.get("aksi", "")).strip().lower()
+    if not nama or aksi not in ("acc", "tolak"):
+        return jsonify({"pesan": "Parameter nama dan aksi ('acc'/'tolak') wajib diisi."}), 400
+
+    with status.kunci:
+        entri = status.antrean_acc.pop(nama, None)
+        cfg = dict(status.pengaturan)
+
+    if entri is None:
+        return jsonify({"pesan": f"Tidak ada antrean ACC untuk {nama}."}), 404
+
+    if aksi == "tolak":
+        pesan = f"Izin masuk terlambat untuk {nama} ditolak."
+        with status.kunci:
+            status.aksi_pesan = pesan
+        _tahan_info_sementara("ditolak", "DITOLAK", pesan, nama, 2.0)
+        return jsonify({"ok": True, "pesan": pesan})
+
+    pesan_servo = kirim_perintah_buka()
+    hasil = catat_kehadiran_db(
+        nama, "TERLAMBAT", entri.get("skor", 0.0), cfg.get("sesi_aktif_id", "")
+    )
+    sekarang = time.time()
+    teks_sukses = f"{nama} di-ACC masuk (TERLAMBAT). Palang terbuka."
+    with status.kunci:
+        status.tercatat_sesi.add(nama)
+        status.terakhir_absen[nama] = sekarang
+        status.teks_sukses_terakhir = teks_sukses
+        status.aksi_pesan = f"{teks_sukses} ({pesan_servo})"
+
+    telegram_layanan.kirim_notifikasi_akses_async(
+        nama,
+        hasil["id_siswa"],
+        hasil["waktu"],
+        "TERLAMBAT",
+        entri.get("skor", 0.0),
+        entri.get("frame_jpg"),
+    )
+    status.pelacak.tandai_sukses(nama, sekarang)
+    return jsonify({"ok": True, "pesan": teks_sukses, "catatan": hasil})
 
 
 @app.route("/api/reset_sesi", methods=["POST"])
@@ -1265,10 +948,11 @@ def api_reset_sesi():
 @app.route("/api/hapus_log", methods=["POST"])
 @app.route("/api/reset_log", methods=["POST"])
 def api_hapus_log():
-    hapus_semua_log()
+    hapus_semua_log_db()
     with status.kunci:
         status.tercatat_sesi = set()
         status.terakhir_absen.clear()
+        status.antrean_acc.clear()
     pesan = "Semua log kehadiran berhasil dihapus dari database."
     return jsonify({"pesan": pesan, "terhapus": True})
 
@@ -1317,8 +1001,133 @@ def api_post_setingan_kamera():
     return jsonify({**hasil, "pesan": pesan})
 
 
+@app.route("/api/pengaturan", methods=["GET"])
+def api_get_pengaturan():
+    with status.kunci:
+        return jsonify(dict(status.pengaturan))
+
+
+@app.route("/api/pengaturan", methods=["POST"])
+def api_post_pengaturan():
+    data = request.get_json(silent=True) or {}
+    pembaruan = {}
+
+    if "mode_kontrol" in data:
+        mk = str(data.get("mode_kontrol", "")).strip().lower()
+        if mk not in ("otomatis", "manual", "terkunci"):
+            return jsonify({"pesan": "Mode kontrol tidak valid."}), 400
+        pembaruan["mode_kontrol"] = mk
+
+    if "mode_terlambat" in data:
+        mt = str(data.get("mode_terlambat", "")).strip().lower()
+        if mt not in ("menit", "jam"):
+            return jsonify({"pesan": "Mode terlambat tidak valid."}), 400
+        pembaruan["mode_terlambat"] = mt
+
+    if "toleransi_terlambat_menit" in data:
+        try:
+            tol = max(0, min(1440, int(data.get("toleransi_terlambat_menit", 15))))
+            pembaruan["toleransi_terlambat_menit"] = tol
+        except (TypeError, ValueError):
+            return jsonify({"pesan": "Toleransi menit harus angka."}), 400
+
+    for kunci_jam, default_jam in (
+        ("jam_batas_terlambat", "08:00"),
+        ("jam_aktif_mulai", "06:00"),
+        ("jam_aktif_selesai", "18:00"),
+        ("jam_notif_mulai", "06:00"),
+        ("jam_notif_selesai", "21:00"),
+    ):
+        if kunci_jam in data:
+            pembaruan[kunci_jam] = validasi_hhmm(data.get(kunci_jam), default_jam)
+
+    for kunci_bool in (
+        "jam_aktif_aktif",
+        "jam_notif_aktif",
+        "telegram_kirim_foto_admin",
+        "telegram_kirim_foto_wali",
+    ):
+        if kunci_bool in data:
+            pembaruan[kunci_bool] = bool(data.get(kunci_bool))
+
+    cfg_baru = simpan_pengaturan(pembaruan)
+    with status.kunci:
+        status.pengaturan = cfg_baru
+        pesan = f"Pengaturan tersimpan (Mode: {cfg_baru['mode_kontrol'].upper()})."
+        status.aksi_pesan = pesan
+
+    return jsonify({"ok": True, "pesan": pesan, "pengaturan": cfg_baru})
+
+
+@app.route("/api/siswa", methods=["GET"])
+def api_get_siswa():
+    return jsonify(daftar_semua_siswa(hanya_aktif=False))
+
+
+@app.route("/api/siswa", methods=["POST"])
+def api_post_siswa():
+    data = request.get_json(silent=True) or {}
+    nama = str(data.get("nama", "")).strip()
+    if not nama:
+        return jsonify({"pesan": "Nama siswa wajib diisi."}), 400
+    try:
+        siswa = daftarkan_atau_perbarui_siswa(
+            nama=nama,
+            id_siswa=str(data.get("id_siswa", "")).strip(),
+            aktif=1 if data.get("aktif", True) else 0,
+        )
+    except ValueError as e:
+        return jsonify({"pesan": str(e)}), 400
+    return jsonify({"ok": True, "pesan": f"Data {siswa['nama']} tersimpan.", "siswa": siswa})
+
+
+@app.route("/api/telegram/penerima", methods=["GET"])
+def api_get_penerima_telegram():
+    return jsonify(ambil_penerima_telegram())
+
+
+@app.route("/api/telegram/penerima", methods=["POST"])
+def api_post_penerima_telegram():
+    data = request.get_json(silent=True) or {}
+    try:
+        hasil = simpan_penerima_telegram(
+            chat_id=data.get("chat_id", ""),
+            peran=data.get("peran", ""),
+            id_siswa=data.get("id_siswa", ""),
+            nama_tampil=data.get("nama_tampil", ""),
+            kirim_foto=1 if data.get("kirim_foto", True) else 0,
+            aktif=1 if data.get("aktif", True) else 0,
+        )
+    except ValueError as e:
+        return jsonify({"pesan": str(e)}), 400
+    return jsonify({"ok": True, "pesan": "Penerima Telegram tersimpan.", "penerima": hasil})
+
+
+@app.route("/api/telegram/penerima/<chat_id>", methods=["DELETE"])
+def api_delete_penerima_telegram(chat_id):
+    hapus_penerima_telegram(chat_id)
+    return jsonify({"ok": True, "pesan": f"Chat ID {chat_id} dihapus."})
+
+
+@app.route("/api/telegram/tes", methods=["POST"])
+def api_telegram_tes():
+    data = request.get_json(silent=True) or {}
+    hasil = telegram_layanan.kirim_tes(chat_id=data.get("chat_id"))
+    kode = 200 if hasil["ok"] else 400
+    return jsonify(hasil), kode
+
+
+@app.route("/api/telegram/rekap", methods=["POST"])
+def api_telegram_rekap():
+    hasil = telegram_layanan.kirim_rekap_harian()
+    kode = 200 if hasil["ok"] else 400
+    return jsonify(hasil), kode
+
+
+inisialisasi_sistem()
+
 if __name__ == "__main__":
-    siapkan_database()
+    inisialisasi_sistem()
     threading.Thread(target=loop_visi, daemon=True).start()
     print("Buka http://localhost:5000 di browser.")
     app.run(host="127.0.0.1", port=5000, threaded=True)

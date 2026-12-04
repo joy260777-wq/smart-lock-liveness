@@ -2,3 +2,4 @@ opencv-contrib-python
 pyserial
 numpy
 flask
+requests

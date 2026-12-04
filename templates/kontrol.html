@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kontrol &amp; Pengaturan — Smart Lock PPVR</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+    margin: 0;
+    padding: 0;
+    background-color: #f6eedc;
+    color: #111111;
+    font-family: "Segoe UI", "Trebuchet MS", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .bungkus {
+    max-width: 1280px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 14px 16px 28px 16px;
+  }
+  h1, h2, .badge, .chip-neo, button, .nav-link, thead th {
+    font-family: "Arial Black", "Trebuchet MS", Impact, sans-serif;
+  }
+  .header-neo {
+    background-color: #b794f4;
+    border: 3px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    font-size: 19px;
+    margin: 0 0 3px 0;
+    text-transform: uppercase;
+    color: #111111;
+  }
+  p.sub { margin: 0; font-size: 13px; font-weight: 700; }
+  .header-kanan {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  @media (max-width: 820px) {
+    .header-kanan { align-items: flex-start; width: 100%; }
+  }
+  .nav-bar, .header-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .nav-link {
+    display: inline-block;
+    text-decoration: none;
+    border: 2.5px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    padding: 6px 12px;
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #111111;
+    background-color: #fff8e7;
+  }
+  .nav-link:hover { background-color: #63b3ed; }
+  .nav-link.aktif { background-color: #ff9f43; }
+
+  .chip-neo {
+    border: 2.5px solid #111111;
+    box-shadow: 3px 3px 0px #111111;
+    padding: 4px 10px;
+    font-size: 11px;
+    text-transform: uppercase;
+    background-color: #fff8e7;
+    color: #111111;
+    white-space: nowrap;
+  }
+  .chip-biru { background-color: #63b3ed; }
+  .chip-oranye { background-color: #ff9f43; }
+  .chip-hijau { background-color: #68d391; }
+  .chip-merah { background-color: #fc8181; }
+
+  .grid-utama {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .grid-utama { grid-template-columns: 1fr; }
+  }
+  .kolom {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .kartu {
+    border: 3px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    padding: 14px;
+    background-color: #fff8e7;
+    min-width: 0;
+  }
+  .kartu-biru { background-color: #63b3ed; }
+  .kartu-ungu { background-color: #b794f4; }
+  .kartu-oranye { background-color: #ff9f43; }
+  .kartu-krem { background-color: #fff8e7; }
+
+  .kartu h2 {
+    margin: 0 0 10px 0;
+    font-size: 14px;
+    text-transform: uppercase;
+    border-bottom: 2.5px solid #111111;
+    padding-bottom: 6px;
+  }
+
+  .bingkai-video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 3px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    background-color: #111111;
+    overflow: hidden;
+  }
+  .bingkai-video img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    background-color: #111111;
+  }
+
+  .form-baris {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  @media (max-width: 540px) {
+    .form-grid { grid-template-columns: 1fr; }
+  }
+  .field-neo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  input[type="text"], input[type="number"], input[type="time"], select {
+    font-family: "Segoe UI", "Trebuchet MS", Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 7px 9px;
+    border: 2.5px solid #111111;
+    box-shadow: 3px 3px 0px #111111;
+    background-color: #fff8e7;
+    color: #111111;
+    width: 100%;
+  }
+  .cek-baris {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 700;
+    margin: 6px 0;
+  }
+  input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: #111111;
+    cursor: pointer;
+  }
+
+  button {
+    font-size: 12px;
+    text-transform: uppercase;
+    padding: 8px 12px;
+    border: 2.5px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    background-color: #63b3ed;
+    color: #111111;
+    cursor: pointer;
+  }
+  button:hover { background-color: #ff9f43; }
+  button:active {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0px #111111;
+  }
+  .btn-ungu { background-color: #b794f4; }
+  .btn-oranye { background-color: #ff9f43; }
+  .btn-hijau { background-color: #68d391; }
+  .btn-merah { background-color: #fc8181; }
+  .btn-krem { background-color: #fff8e7; }
+  .btn-kecil {
+    font-size: 11px;
+    padding: 5px 9px;
+    box-shadow: 3px 3px 0px #111111;
+    white-space: nowrap;
+  }
+
+  .mode-btn.aktif {
+    background-color: #68d391;
+    outline: 3px solid #111111;
+  }
+  .mode-btn.aktif-kunci {
+    background-color: #fc8181;
+    outline: 3px solid #111111;
+  }
+  .mode-btn.aktif-manual {
+    background-color: #ff9f43;
+    outline: 3px solid #111111;
+  }
+
+  .tabel-bungkus {
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: auto;
+    border: 2.5px solid #111111;
+    box-shadow: 4px 4px 0px #111111;
+    background-color: #fff8e7;
+    margin-top: 8px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 2px solid #111111;
+    vertical-align: middle;
+  }
+  thead th {
+    position: sticky;
+    top: 0;
+    background-color: #b794f4;
+    font-size: 11px;
+    text-transform: uppercase;
+    border-bottom: 2.5px solid #111111;
+  }
+  tr:last-child td { border-bottom: none; }
+
+  .acc-item {
+    border: 2.5px solid #111111;
+    background-color: #fff8e7;
+    box-shadow: 3px 3px 0px #111111;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pesan-kotak {
+    margin-top: 10px;
+    padding: 8px 10px;
+    border: 2px solid #111111;
+    background-color: #fff8e7;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .pesan-kotak:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="bungkus">
+
+  <header class="header-neo">
+    <div>
+      <h1>Kontrol Palang &amp; Pengaturan PPVR</h1>
+      <p class="sub">Mode Pintu, Batas Waktu, Data Siswa &amp; Notifikasi Telegram 1 Arah</p>
+    </div>
+    <div class="header-kanan">
+      <nav class="nav-bar">
+        <a class="nav-link" href="/">Dashboard Demo</a>
+        <a class="nav-link aktif" href="/kontrol">Kontrol &amp; Atur</a>
+      </nav>
+      <div class="header-meta">
+        <span class="chip-neo chip-biru">Arduino: <span id="arduino">?</span></span>
+        <span id="chip-presensi" class="chip-neo">Presensi: <span id="status-presensi">-</span></span>
+        <span id="chip-mode" class="chip-neo">Mode: <span id="mode-kontrol">-</span></span>
+        <span id="chip-palang" class="chip-neo">Palang: <span id="status-palang">TERKUNCI</span></span>
+      </div>
+    </div>
+  </header>
+
+  <div class="grid-utama">
+    <div class="kolom">
+      <section class="kartu kartu-biru">
+        <h2>Kamera Live &amp; Kontrol Palang</h2>
+        <div class="bingkai-video">
+          <img id="kamera-stream" src="/video_feed" alt="Video live">
+        </div>
+        <div style="margin: 10px 0; font-weight: 700; font-size: 13px;">
+          Status: <span id="status-teks">-</span> &middot;
+          Skor SFace: <span id="skor-sface">0.000</span>
+        </div>
+        <div class="field-neo" style="margin-bottom: 8px;">
+          <label>Mode Kontrol Palang</label>
+          <div class="form-baris">
+            <button id="btn-mode-otomatis" class="mode-btn btn-krem" onclick="setModeKontrol('otomatis')">Otomatis</button>
+            <button id="btn-mode-manual" class="mode-btn btn-krem" onclick="setModeKontrol('manual')">Manual</button>
+            <button id="btn-mode-terkunci" class="mode-btn btn-krem" onclick="setModeKontrol('terkunci')">Terkunci</button>
+          </div>
+        </div>
+        <div class="form-baris">
+          <button class="btn-hijau" onclick="bukaManual()">Buka Palang (5s)</button>
+          <button class="btn-ungu" onclick="mulaiPresensi()">Mulai Presensi</button>
+          <button class="btn-merah" onclick="tutupPresensi(false)">Tutup Presensi</button>
+          <button class="btn-oranye" onclick="tutupPresensi(true)">Tutup &amp; Kirim Rekap</button>
+          <button class="btn-krem" onclick="resetSesi()">Reset Sesi</button>
+        </div>
+        <div id="pesan-kontrol" class="pesan-kotak"></div>
+      </section>
+
+      <section id="kartu-acc" class="kartu kartu-krem">
+        <h2>Antrean ACC Terlambat (<span id="acc-jumlah">0</span>)</h2>
+        <div id="daftar-acc" style="font-size:12px;font-weight:700;">Belum ada antrean ACC.</div>
+      </section>
+
+      <section class="kartu kartu-krem">
+        <h2>Ringkasan Kehadiran Hari Ini</h2>
+        <div class="form-baris" style="margin-bottom: 8px;">
+          <span class="chip-neo chip-hijau">Hadir: <span id="stat-hadir">0</span></span>
+          <span class="chip-neo chip-oranye">Terlambat: <span id="stat-terlambat">0</span></span>
+          <span class="chip-neo">Belum: <span id="stat-belum">0</span></span>
+        </div>
+        <div class="tabel-bungkus">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Nama</th><th>Waktu</th><th>Status</th></tr>
+            </thead>
+            <tbody id="tabel-hadir-hari-ini"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="kolom">
+      <section class="kartu kartu-oranye">
+        <h2>Pengaturan Waktu &amp; Keterlambatan</h2>
+        <div class="form-grid">
+          <div class="field-neo">
+            <label for="cfg-mode-terlambat">Mode Batas Terlambat</label>
+            <select id="cfg-mode-terlambat">
+              <option value="menit">Toleransi Menit (sejak Mulai Presensi)</option>
+              <option value="jam">Jam Tetap (HH:MM)</option>
+            </select>
+          </div>
+          <div class="field-neo">
+            <label for="cfg-toleransi">Toleransi Terlambat (menit)</label>
+            <input id="cfg-toleransi" type="number" min="0" max="1440" value="15">
+          </div>
+          <div class="field-neo">
+            <label for="cfg-jam-terlambat">Jam Batas Terlambat</label>
+            <input id="cfg-jam-terlambat" type="time" value="08:00">
+          </div>
+        </div>
+
+        <div class="cek-baris">
+          <input id="cfg-jam-aktif-on" type="checkbox">
+          <label for="cfg-jam-aktif-on">Batasi Jam Aktif Pintu (di luar jam ini palang tetap terkunci)</label>
+        </div>
+        <div class="form-grid">
+          <div class="field-neo">
+            <label for="cfg-aktif-mulai">Jam Aktif Mulai</label>
+            <input id="cfg-aktif-mulai" type="time" value="06:00">
+          </div>
+          <div class="field-neo">
+            <label for="cfg-aktif-selesai">Jam Aktif Selesai</label>
+            <input id="cfg-aktif-selesai" type="time" value="18:00">
+          </div>
+        </div>
+
+        <div class="cek-baris">
+          <input id="cfg-jam-notif-on" type="checkbox">
+          <label for="cfg-jam-notif-on">Batasi Jam Notifikasi Telegram</label>
+        </div>
+        <div class="form-grid">
+          <div class="field-neo">
+            <label for="cfg-notif-mulai">Notif Mulai</label>
+            <input id="cfg-notif-mulai" type="time" value="06:00">
+          </div>
+          <div class="field-neo">
+            <label for="cfg-notif-selesai">Notif Selesai</label>
+            <input id="cfg-notif-selesai" type="time" value="21:00">
+          </div>
+        </div>
+
+        <div class="cek-baris">
+          <input id="cfg-foto-admin" type="checkbox" checked>
+          <label for="cfg-foto-admin">Kirim foto wajah ke Admin</label>
+        </div>
+        <div class="cek-baris">
+          <input id="cfg-foto-wali" type="checkbox" checked>
+          <label for="cfg-foto-wali">Kirim foto wajah anak ke Wali</label>
+        </div>
+
+        <button class="btn-hijau" onclick="simpanPengaturanForm()">Simpan Pengaturan</button>
+        <div id="pesan-pengaturan" class="pesan-kotak"></div>
+      </section>
+
+      <section class="kartu kartu-ungu">
+        <h2>Data Siswa (ID/NIM &amp; Status Aktif)</h2>
+        <div style="font-size:12px;font-weight:700;margin-bottom:6px;">
+          Nonaktifkan akun uji (misal <code>who</code>) supaya tidak dihitung tidak hadir di statistik.
+        </div>
+        <div class="tabel-bungkus">
+          <table>
+            <thead>
+              <tr><th>Nama</th><th>ID / NIM</th><th>Aktif</th><th>Aksi</th></tr>
+            </thead>
+            <tbody id="tabel-siswa"></tbody>
+          </table>
+        </div>
+        <div id="pesan-siswa" class="pesan-kotak"></div>
+      </section>
+
+      <section class="kartu kartu-krem">
+        <h2>Notifikasi Telegram (1 Arah)</h2>
+        <div style="font-size:12px;font-weight:700;margin-bottom:8px;">
+          Status: <span id="tg-info">-</span>
+        </div>
+        <div class="form-baris" style="margin-bottom:10px;">
+          <button class="btn-biru btn-kecil" onclick="tesTelegram()">Tes Kirim Telegram</button>
+          <button class="btn-oranye btn-kecil" onclick="kirimRekap()">Kirim Rekap Sekarang</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field-neo">
+            <label for="tg-chat-id">Chat ID Telegram</label>
+            <input id="tg-chat-id" type="text" placeholder="Contoh: 123456789">
+          </div>
+          <div class="field-neo">
+            <label for="tg-peran">Peran Penerima</label>
+            <select id="tg-peran">
+              <option value="admin">Admin (teks + foto semua)</option>
+              <option value="wali">Wali (teks + foto anak sendiri)</option>
+              <option value="dosen">Dosen (teks saja + rekap)</option>
+              <option value="grup">Grup (statistik rekap tanpa nama)</option>
+            </select>
+          </div>
+          <div class="field-neo">
+            <label for="tg-id-siswa">ID Siswa (wajib jika Wali)</label>
+            <input id="tg-id-siswa" type="text" placeholder="Contoh: PPVR-001">
+          </div>
+          <div class="field-neo">
+            <label for="tg-nama-tampil">Nama Penerima (label)</label>
+            <input id="tg-nama-tampil" type="text" placeholder="Misal: Pak Budi / Ibu Sari">
+          </div>
+        </div>
+        <div class="cek-baris">
+          <input id="tg-kirim-foto" type="checkbox" checked>
+          <label for="tg-kirim-foto">Izinkan kirim foto (berlaku untuk Admin &amp; Wali)</label>
+        </div>
+        <button class="btn-hijau btn-kecil" onclick="tambahPenerima()">Simpan Penerima</button>
+
+        <div class="tabel-bungkus">
+          <table>
+            <thead>
+              <tr><th>Chat ID</th><th>Peran</th><th>Nama / Siswa</th><th>Aksi</th></tr>
+            </thead>
+            <tbody id="tabel-penerima"></tbody>
+          </table>
+        </div>
+        <div id="pesan-telegram" class="pesan-kotak"></div>
+      </section>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let formTerisi = false;
+let terakhirFrameBerubah = Date.now();
+let cekMacetTimer = null;
+
+function escapeHtml(teks) {
+  return String(teks ?? "").replace(/[&<>"']/g, function(c) {
+    return {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[c];
+  });
+}
+
+function muatUlangStreamKamera() {
+  const img = document.getElementById("kamera-stream");
+  if (!img) return;
+  terakhirFrameBerubah = Date.now();
+  img.src = "/video_feed?t=" + Date.now();
+}
+
+function pasangPemulihanStreamKamera() {
+  const img = document.getElementById("kamera-stream");
+  if (!img) return;
+  img.addEventListener("load", function() { terakhirFrameBerubah = Date.now(); });
+  img.addEventListener("error", function() { setTimeout(muatUlangStreamKamera, 500); });
+  if (cekMacetTimer) clearInterval(cekMacetTimer);
+  cekMacetTimer = setInterval(function() {
+    if (Date.now() - terakhirFrameBerubah > 4000 || img.complete === false || img.naturalWidth === 0) {
+      muatUlangStreamKamera();
+    }
+  }, 2000);
+}
+
+function isiFormPengaturan(cfg) {
+  document.getElementById("cfg-mode-terlambat").value = cfg.mode_terlambat || "menit";
+  document.getElementById("cfg-toleransi").value = String(cfg.toleransi_terlambat_menit ?? 15);
+  document.getElementById("cfg-jam-terlambat").value = cfg.jam_batas_terlambat || "08:00";
+  document.getElementById("cfg-jam-aktif-on").checked = Boolean(cfg.jam_aktif_aktif);
+  document.getElementById("cfg-aktif-mulai").value = cfg.jam_aktif_mulai || "06:00";
+  document.getElementById("cfg-aktif-selesai").value = cfg.jam_aktif_selesai || "18:00";
+  document.getElementById("cfg-jam-notif-on").checked = Boolean(cfg.jam_notif_aktif);
+  document.getElementById("cfg-notif-mulai").value = cfg.jam_notif_mulai || "06:00";
+  document.getElementById("cfg-notif-selesai").value = cfg.jam_notif_selesai || "21:00";
+  document.getElementById("cfg-foto-admin").checked = cfg.telegram_kirim_foto_admin !== false;
+  document.getElementById("cfg-foto-wali").checked = cfg.telegram_kirim_foto_wali !== false;
+}
+
+function renderTombolMode(mode) {
+  document.getElementById("btn-mode-otomatis").className =
+    "mode-btn btn-krem" + (mode === "otomatis" ? " aktif" : "");
+  document.getElementById("btn-mode-manual").className =
+    "mode-btn btn-krem" + (mode === "manual" ? " aktif-manual" : "");
+  document.getElementById("btn-mode-terkunci").className =
+    "mode-btn btn-krem" + (mode === "terkunci" ? " aktif-kunci" : "");
+}
+
+function renderAntreanAcc(antrean) {
+  const kartu = document.getElementById("kartu-acc");
+  const wadah = document.getElementById("daftar-acc");
+  const jumlah = Array.isArray(antrean) ? antrean.length : 0;
+  document.getElementById("acc-jumlah").textContent = String(jumlah);
+  if (jumlah === 0) {
+    kartu.className = "kartu kartu-krem";
+    wadah.textContent = "Belum ada siswa terlambat menunggu ACC.";
+    return;
+  }
+  kartu.className = "kartu kartu-oranye";
+  wadah.innerHTML = antrean.map(item => `
+    <div class="acc-item">
+      <div>
+        <div><strong>${escapeHtml(item.nama)}</strong> (${escapeHtml(item.id_siswa || "-")})</div>
+        <div style="font-size:12px;">${escapeHtml(item.waktu_minta)} &middot; cos ${Number(item.skor || 0).toFixed(3)}</div>
+      </div>
+      <div class="form-baris">
+        <button class="btn-hijau btn-kecil btn-acc" data-nama="${escapeHtml(item.nama)}" data-aksi="acc">ACC Masuk</button>
+        <button class="btn-merah btn-kecil btn-acc" data-nama="${escapeHtml(item.nama)}" data-aksi="tolak">Tolak</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+document.getElementById("daftar-acc").addEventListener("click", async function(e) {
+  const btn = e.target.closest(".btn-acc");
+  if (!btn) return;
+  const r = await fetch("/api/acc_terlambat", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      nama: btn.getAttribute("data-nama"),
+      aksi: btn.getAttribute("data-aksi")
+    })
+  });
+  const d = await r.json();
+  document.getElementById("pesan-kontrol").textContent = d.pesan || "";
+  await muatStatus();
+  await muatRingkasan();
+});
+
+async function muatStatus() {
+  try {
+    const r = await fetch("/api/status");
+    const d = await r.json();
+    const cfg = d.pengaturan || {};
+
+    document.getElementById("arduino").textContent = d.arduino ? "tersambung" : "simulasi";
+    document.getElementById("status-teks").textContent = d.teks || "-";
+    document.getElementById("skor-sface").textContent = Number(d.skor_kemiripan || 0).toFixed(3);
+
+    const stPres = cfg.status_presensi || "belum_mulai";
+    document.getElementById("status-presensi").textContent = stPres.replace("_", " ").toUpperCase();
+    document.getElementById("chip-presensi").className =
+      stPres === "aktif" ? "chip-neo chip-hijau" : (stPres === "ditutup" ? "chip-neo chip-merah" : "chip-neo");
+
+    const modeKontrol = cfg.mode_kontrol || "otomatis";
+    document.getElementById("mode-kontrol").textContent = modeKontrol.toUpperCase();
+    document.getElementById("chip-mode").className =
+      modeKontrol === "terkunci" ? "chip-neo chip-merah" : (modeKontrol === "manual" ? "chip-neo chip-oranye" : "chip-neo chip-hijau");
+    renderTombolMode(modeKontrol);
+
+    document.getElementById("status-palang").textContent = d.pintu_terbuka ? "TERBUKA" : "TERKUNCI";
+    document.getElementById("chip-palang").className = d.pintu_terbuka ? "chip-neo chip-hijau" : "chip-neo";
+
+    const tg = d.telegram || {};
+    document.getElementById("tg-info").textContent =
+      (tg.token_terisi ? "Token .env terisi" : "Token .env belum diisi") +
+      " — " + (tg.catatan || "-");
+
+    if (!formTerisi && Object.keys(cfg).length > 0) {
+      isiFormPengaturan(cfg);
+      formTerisi = true;
+    }
+    renderAntreanAcc(d.antrean_acc || []);
+  } catch (e) {}
+}
+
+async function muatRingkasan() {
+  try {
+    const r = await fetch("/api/ringkasan");
+    const s = await r.json();
+    document.getElementById("stat-hadir").textContent = String(s.hadir ?? 0);
+    document.getElementById("stat-terlambat").textContent = String(s.terlambat ?? 0);
+    document.getElementById("stat-belum").textContent = String(s.tidak_hadir ?? 0);
+
+    const tbody = document.getElementById("tabel-hadir-hari-ini");
+    const daftar = s.daftar_hadir || [];
+    if (daftar.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;font-weight:700;">Belum ada kehadiran hari ini.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = daftar.map(x => `
+      <tr>
+        <td>${escapeHtml(x.id_siswa)}</td>
+        <td><strong>${escapeHtml(x.nama)}</strong></td>
+        <td style="white-space:nowrap;">${escapeHtml(x.waktu)}</td>
+        <td><strong>${escapeHtml(x.status)}</strong></td>
+      </tr>
+    `).join("");
+  } catch (e) {}
+}
+
+async function muatSiswa() {
+  try {
+    const r = await fetch("/api/siswa");
+    const list = await r.json();
+    const tbody = document.getElementById("tabel-siswa");
+    if (!Array.isArray(list) || list.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;font-weight:700;">Belum ada siswa terdaftar.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map((s, idx) => `
+      <tr>
+        <td><strong>${escapeHtml(s.nama)}</strong></td>
+        <td><input id="id-s-${idx}" type="text" value="${escapeHtml(s.id_siswa)}" style="min-width:95px;"></td>
+        <td style="text-align:center;"><input id="aktif-s-${idx}" type="checkbox" ${s.aktif ? "checked" : ""}></td>
+        <td><button class="btn-biru btn-kecil btn-simpan-siswa" data-nama="${escapeHtml(s.nama)}" data-idx="${idx}">Simpan</button></td>
+      </tr>
+    `).join("");
+  } catch (e) {}
+}
+
+document.getElementById("tabel-siswa").addEventListener("click", async function(e) {
+  const btn = e.target.closest(".btn-simpan-siswa");
+  if (!btn) return;
+  const idx = btn.getAttribute("data-idx");
+  const nama = btn.getAttribute("data-nama");
+  const id_siswa = document.getElementById(`id-s-${idx}`).value.trim();
+  const aktif = document.getElementById(`aktif-s-${idx}`).checked;
+  const r = await fetch("/api/siswa", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ nama, id_siswa, aktif })
+  });
+  const d = await r.json();
+  document.getElementById("pesan-siswa").textContent = d.pesan || "";
+  await muatSiswa();
+  await muatRingkasan();
+});
+
+async function muatPenerima() {
+  try {
+    const r = await fetch("/api/telegram/penerima");
+    const list = await r.json();
+    const tbody = document.getElementById("tabel-penerima");
+    if (!Array.isArray(list) || list.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;font-weight:700;">Belum ada penerima tambahan di database.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(p => `
+      <tr>
+        <td>${escapeHtml(p.chat_id)}</td>
+        <td><strong>${escapeHtml(p.peran.toUpperCase())}</strong></td>
+        <td>${escapeHtml(p.nama_tampil || "-")} ${p.id_siswa ? "(" + escapeHtml(p.id_siswa) + ")" : ""}</td>
+        <td><button class="btn-merah btn-kecil btn-hapus-penerima" data-cid="${escapeHtml(p.chat_id)}">Hapus</button></td>
+      </tr>
+    `).join("");
+  } catch (e) {}
+}
+
+document.getElementById("tabel-penerima").addEventListener("click", async function(e) {
+  const btn = e.target.closest(".btn-hapus-penerima");
+  if (!btn) return;
+  const cid = btn.getAttribute("data-cid");
+  const r = await fetch("/api/telegram/penerima/" + encodeURIComponent(cid), { method: "DELETE" });
+  const d = await r.json();
+  document.getElementById("pesan-telegram").textContent = d.pesan || "";
+  await muatPenerima();
+});
+
+async function setModeKontrol(mode) {
+  const r = await fetch("/api/pengaturan", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ mode_kontrol: mode })
+  });
+  const d = await r.json();
+  document.getElementById("pesan-kontrol").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function bukaManual() {
+  const r = await fetch("/api/buka", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("pesan-kontrol").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function mulaiPresensi() {
+  const r = await fetch("/api/presensi/mulai", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({})
+  });
+  const d = await r.json();
+  document.getElementById("pesan-kontrol").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function tutupPresensi(kirim_rekap) {
+  const r = await fetch("/api/presensi/tutup", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ kirim_rekap })
+  });
+  const d = await r.json();
+  document.getElementById("pesan-kontrol").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function resetSesi() {
+  const r = await fetch("/api/reset_sesi", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("pesan-kontrol").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function simpanPengaturanForm() {
+  const payload = {
+    mode_terlambat: document.getElementById("cfg-mode-terlambat").value,
+    toleransi_terlambat_menit: parseInt(document.getElementById("cfg-toleransi").value || "15", 10),
+    jam_batas_terlambat: document.getElementById("cfg-jam-terlambat").value,
+    jam_aktif_aktif: document.getElementById("cfg-jam-aktif-on").checked,
+    jam_aktif_mulai: document.getElementById("cfg-aktif-mulai").value,
+    jam_aktif_selesai: document.getElementById("cfg-aktif-selesai").value,
+    jam_notif_aktif: document.getElementById("cfg-jam-notif-on").checked,
+    jam_notif_mulai: document.getElementById("cfg-notif-mulai").value,
+    jam_notif_selesai: document.getElementById("cfg-notif-selesai").value,
+    telegram_kirim_foto_admin: document.getElementById("cfg-foto-admin").checked,
+    telegram_kirim_foto_wali: document.getElementById("cfg-foto-wali").checked
+  };
+  const r = await fetch("/api/pengaturan", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  });
+  const d = await r.json();
+  document.getElementById("pesan-pengaturan").textContent = d.pesan || "";
+  formTerisi = false;
+  await muatStatus();
+}
+
+async function tambahPenerima() {
+  const payload = {
+    chat_id: document.getElementById("tg-chat-id").value.trim(),
+    peran: document.getElementById("tg-peran").value,
+    id_siswa: document.getElementById("tg-id-siswa").value.trim(),
+    nama_tampil: document.getElementById("tg-nama-tampil").value.trim(),
+    kirim_foto: document.getElementById("tg-kirim-foto").checked
+  };
+  const r = await fetch("/api/telegram/penerima", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  });
+  const d = await r.json();
+  document.getElementById("pesan-telegram").textContent = d.pesan || "";
+  if (r.ok) {
+    document.getElementById("tg-chat-id").value = "";
+    document.getElementById("tg-nama-tampil").value = "";
+    await muatPenerima();
+  }
+}
+
+async function tesTelegram() {
+  const cid = document.getElementById("tg-chat-id").value.trim();
+  const r = await fetch("/api/telegram/tes", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ chat_id: cid })
+  });
+  const d = await r.json();
+  document.getElementById("pesan-telegram").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+async function kirimRekap() {
+  const r = await fetch("/api/telegram/rekap", { method: "POST" });
+  const d = await r.json();
+  document.getElementById("pesan-telegram").textContent = d.pesan || "";
+  await muatStatus();
+}
+
+pasangPemulihanStreamKamera();
+setInterval(muatStatus, 1000);
+setInterval(muatRingkasan, 2500);
+muatStatus();
+muatRingkasan();
+muatSiswa();
+muatPenerima();
+</script>
+</body>
+</html>
