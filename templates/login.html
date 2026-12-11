@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login Admin — Smart Lock Liveness</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='neo.css') }}">
+</head>
+<body>
+<div class="login-bungkus">
+
+  <header class="header-neo">
+    <div class="header-bar-atas">
+      <div class="header-judul">
+        <h1>Login Admin Gerbang</h1>
+        <p class="sub">Akses khusus pengelola presensi, pendaftaran wajah &amp; kontrol palang</p>
+      </div>
+    </div>
+  </header>
+
+  <section class="kartu kartu-krem">
+    <h2>Masuk Panel Admin</h2>
+
+    {% if not sudah_diatur %}
+    <div class="pesan-kotak" style="background-color:#fc8181;margin-top:0;margin-bottom:12px;">
+      Akun Admin belum diatur di berkas <code>.env</code> lokal.<br>
+      Tambahkan <code>ADMIN_USER</code> dan <code>ADMIN_PASSWORD</code> di <code>.env</code> lalu jalankan ulang aplikasi.
+    </div>
+    {% endif %}
+
+    {% if error_pesan %}
+    <div class="pesan-kotak" style="background-color:#fc8181;margin-top:0;margin-bottom:12px;">
+      {{ error_pesan }}
+    </div>
+    {% endif %}
+
+    <form method="POST" action="/login">
+      <input type="hidden" name="next" value="{{ tujuan_next }}">
+      <div class="field-neo" style="margin-bottom:10px;">
+        <label for="username">Username Admin</label>
+        <input id="username" name="username" type="text" autocomplete="username" required placeholder="Masukkan username dari .env">
+      </div>
+      <div class="field-neo" style="margin-bottom:14px;">
+        <label for="password">Password Admin</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Masukkan password dari .env">
+      </div>
+      <div class="btn-grid-2">
+        <button type="submit" class="btn-hijau">Masuk Admin</button>
+        <a class="nav-link" href="/" style="padding:8px 12px;">Layar Pengguna</a>
+      </div>
+    </form>
+
+    <div class="catatan-kecil" style="margin-top:14px;">
+      Kredensial Admin dibaca langsung dari berkas <code>.env</code> lokal dan tidak ditulis di dalam kode program.
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

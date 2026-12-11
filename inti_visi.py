@@ -40,6 +40,12 @@ AMBANG_COSINE_SFACE_KEDIP = 0.363
 MARGIN_COSINE_SFACE = 0.08
 JEDA_REKAM_FOTO = 0.15
 
+# ---- Pengaturan Anti-Spoofing Passive (MiniFASNetV2 ONNX) ----
+BERKAS_MODEL_ANTISPOOF = "antispoof_minifasnet.onnx"
+SKALA_CROP_ANTISPOOF = 2.7
+UKURAN_INPUT_ANTISPOOF = (80, 80)
+AMBANG_ANTISPOOF_DEFAULT = 0.50
+
 # ---- Pengaturan Kamera (terapkan saat cv2.VideoCapture dibuka di loop_visi) ----
 INDEKS_KAMERA = 0            # 0 atau 1
 LEBAR_KAMERA = 1280           # 640 atau 1280
@@ -240,6 +246,79 @@ def ambil_pengenal_sface():
             f"Model SFace tidak ditemukan: {BERKAS_MODEL_SFACE}"
         )
     return cv2.FaceRecognizerSF.create(BERKAS_MODEL_SFACE, "")
+
+
+def ambil_model_antispoof(berkas_model=BERKAS_MODEL_ANTISPOOF):
+    """Memuat model MiniFASNetV2 ONNX memakai OpenCV DNN (mengembalikan None jika berkas belum ada)."""
+    kandidat_path = berkas_model
+    if not os.path.exists(kandidat_path):
+        kandidat_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), berkas_model
+        )
+    if not os.path.exists(kandidat_path):
+        return None
+    try:
+        return cv2.dnn.readNetFromONNX(kandidat_path)
+    except Exception as e:
+        print(f"Gagal memuat model anti-spoofing ({kandidat_path}): {e}")
+        return None
+
+
+def potong_wajah_antispoof(
+    frame_bgr,
+    kotak_wajah,
+    skala=SKALA_CROP_ANTISPOOF,
+    ukuran=UKURAN_INPUT_ANTISPOOF,
+):
+    """Memotong area wajah + konteks sekitar (skala 2.7x) sesuai input MiniFASNetV2."""
+    src_h, src_w = frame_bgr.shape[:2]
+    x, y, box_w, box_h = kotak_wajah
+    box_w = max(1, int(box_w))
+    box_h = max(1, int(box_h))
+
+    skala_efektif = min((src_h - 1) / box_h, (src_w - 1) / box_w, float(skala))
+    new_w = box_w * skala_efektif
+    new_h = box_h * skala_efektif
+    center_x = x + box_w / 2.0
+    center_y = y + box_h / 2.0
+
+    x1 = max(0, int(center_x - new_w / 2.0))
+    y1 = max(0, int(center_y - new_h / 2.0))
+    x2 = min(src_w - 1, int(center_x + new_w / 2.0))
+    y2 = min(src_h - 1, int(center_y + new_h / 2.0))
+
+    potongan = frame_bgr[y1:y2 + 1, x1:x2 + 1]
+    if potongan.size == 0:
+        return None
+    return cv2.resize(potongan, (int(ukuran[0]), int(ukuran[1])))
+
+
+def cek_keaslian_wajah_antispoof(
+    net_antispoof, frame_bgr, kotak_wajah, ambang=AMBANG_ANTISPOOF_DEFAULT
+):
+    """
+    Mengecek apakah wajah berasal dari orang asli (kelas 1) atau layar/video/foto (kelas 0/2).
+    Input BGR mentah rentang 0..255 (float32) NCHW 1x3x80x80 sesuai bobot resmi MiniFASNetV2.
+    Mengembalikan tuple: (is_asli, skor_asli, kelas_tertinggi)
+    """
+    if net_antispoof is None:
+        return True, 1.0, 1
+
+    potongan = potong_wajah_antispoof(frame_bgr, kotak_wajah)
+    if potongan is None:
+        return False, 0.0, 0
+
+    tensor = potongan.astype(np.float32)
+    tensor = np.transpose(tensor, (2, 0, 1))
+    tensor = np.expand_dims(tensor, axis=0)
+    net_antispoof.setInput(tensor)
+    logits = np.asarray(net_antispoof.forward(), dtype=np.float32).reshape(1, -1)
+    eks = np.exp(logits - np.max(logits, axis=1, keepdims=True))
+    probs = eks / np.sum(eks, axis=1, keepdims=True)
+    kelas = int(np.argmax(probs[0]))
+    skor_asli = float(probs[0, 1]) if probs.shape[1] > 1 else float(probs[0, 0])
+    is_asli = skor_asli >= float(ambang)
+    return is_asli, skor_asli, kelas
 
 
 def deteksi_wajah_yunet(detektor, frame_bgr):

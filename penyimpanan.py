@@ -19,6 +19,11 @@ PENGATURAN_DEFAULT = {
     "mode_terlambat": "menit",  # menit | jam
     "toleransi_terlambat_menit": 15,
     "jam_batas_terlambat": "08:00",
+    "jadwal_presensi_aktif": False,
+    "jam_buka_presensi": "07:00",
+    "jam_tutup_presensi": "08:30",
+    "jadwal_tutup_kirim_rekap": False,
+    "jadwal_slot_terakhir": "",
     "jam_aktif_aktif": False,
     "jam_aktif_mulai": "06:00",
     "jam_aktif_selesai": "18:00",
@@ -27,6 +32,8 @@ PENGATURAN_DEFAULT = {
     "jam_notif_selesai": "21:00",
     "telegram_kirim_foto_admin": True,
     "telegram_kirim_foto_wali": True,
+    "antispoof_aktif": True,
+    "ambang_antispoof": 0.50,
 }
 
 

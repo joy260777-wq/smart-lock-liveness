@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gerbang Kelas &amp; Presensi — Layar Pengguna</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='neo.css') }}">
+</head>
+<body>
+<div class="bungkus">
+
+  <header class="header-neo">
+    <div class="header-bar-atas">
+      <div class="header-judul">
+        <h1>Gerbang Kelas &amp; Presensi Wajah</h1>
+        <p class="sub">Layar Pengguna &middot; YuNet + SFace + Anti-Spoof MiniFASNet + Kedip Liveness</p>
+      </div>
+      <nav class="nav-bar">
+        <button id="btn-toggle-suara" type="button" class="nav-link btn-nav-hijau">Suara: ON</button>
+        {% if sudah_admin %}
+        <a class="nav-link aktif" href="/admin">Dashboard Admin</a>
+        {% else %}
+        <a class="nav-link" href="/login">Login Admin</a>
+        {% endif %}
+      </nav>
+    </div>
+
+    <div class="header-status-bar">
+      <div class="header-meta">
+        <span id="chip-presensi" class="chip-neo">Presensi: <span id="status-presensi">-</span></span>
+        <span id="chip-palang" class="chip-neo">Palang: <span id="status-palang">TERKUNCI</span></span>
+        <span id="chip-mode" class="chip-neo chip-oranye">Mode: <span id="mode-kontrol">-</span></span>
+        <span id="chip-antispoof" class="chip-neo chip-biru">Anti-Video: <span id="status-antispoof">-</span></span>
+      </div>
+      <div class="led-panel" title="Indikator 3 LED (sinkron dengan Arduino Pin D5/D6/D7)">
+        <div class="led-lampu-grup">
+          <span id="led-hijau" class="led-dot" title="Hijau: Palang Terbuka"></span>
+          <span id="led-kuning" class="led-dot" title="Kuning: Proses / Tunggu Kedip / ACC"></span>
+          <span id="led-merah" class="led-dot merah-diam" title="Merah: Ditolak / Standby Terkunci"></span>
+        </div>
+        <span id="led-label" class="led-label">LED: STANDBY</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="banner-suara" class="banner-suara">
+    <span>Klik tombol ini 1x agar Efek Suara &amp; Narasi Voice dari laptop aktif otomatis untuk setiap tindakan.</span>
+    <button id="btn-aktifkan-suara" type="button" class="btn-hijau btn-kecil">Aktifkan Suara Laptop</button>
+  </div>
+
+  <div class="grid-utama">
+    <div class="kolom">
+      <section class="kartu kartu-biru">
+        <h2>Kamera Verifikasi Wajah</h2>
+        <div class="bingkai-video">
+          <img id="kamera-stream" src="/video_feed" alt="Kamera langsung">
+        </div>
+        <div class="baris-status">
+          <span id="badge" class="badge badge-menunggu">MENUNGGU</span>
+          <span id="status" class="teks-status-utama">Memuat sistem kamera...</span>
+        </div>
+        <div class="telemetri-grid">
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Wajah Terdeteksi</span>
+            <span id="nama-wajah">-</span>
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Kedip Liveness</span>
+            <span id="kedip-count">0</span>
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Status Palang</span>
+            <span id="info-palang">Terkunci</span>
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">Sesi Presensi</span>
+            <span id="jam-sesi">-</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="kolom">
+      <section class="kartu kartu-oranye">
+        <h2>Panduan Presensi &amp; Arti Lampu LED</h2>
+        <ol class="panduan-langkah">
+          <li>Hadapkan wajah lurus ke kamera dengan jarak nyaman.</li>
+          <li>Jika wajah dikenali, <strong>berkedip 1 kali</strong> untuk verifikasi.</li>
+          <li>Palang otomatis terbuka saat tepat waktu. Jika terlambat, tunggu ACC Admin.</li>
+          <li>Jika wajah belum terdaftar, silakan hubungi Admin untuk pendaftaran.</li>
+        </ol>
+        <div class="telemetri-grid" style="margin-top: 10px;">
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">LED Hijau (D5)</span>
+            Presensi berhasil &amp; palang terbuka (5 detik)
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">LED Kuning Kedip (D6)</span>
+            Wajah terdeteksi &amp; menunggu kedipan mata
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">LED Kuning + Merah Bergantian</span>
+            Terlambat &mdash; palang ditahan menunggu ACC Admin
+          </div>
+          <div class="telemetri-kotak">
+            <span class="telemetri-label">LED Merah Kedip Cepat (D7)</span>
+            BAHAYA! Orang tidak dikenal / video spoof (Merah diam = standby)
+          </div>
+        </div>
+      </section>
+
+      <section class="kartu kartu-krem">
+        <div class="kartu-kepala">
+          <h2>Kehadiran Terbaru</h2>
+          <span class="chip-neo chip-krem">Mode Baca Saja</span>
+        </div>
+        <div class="ringkasan-baris">
+          <span class="chip-neo chip-hijau">Hadir: <span id="stat-hadir">0</span></span>
+          <span class="chip-neo chip-oranye">Terlambat: <span id="stat-terlambat">0</span></span>
+          <span class="chip-neo">Belum: <span id="stat-belum">0</span></span>
+        </div>
+        <div class="tabel-bungkus">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Nama</th>
+                <th>Waktu</th>
+                <th style="text-align:center;">Status</th>
+              </tr>
+            </thead>
+            <tbody id="log"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+</div>
+
+<script src="{{ url_for('static', filename='suara.js') }}"></script>
+<script>
+async function muatStatus() {
+  try {
+    const r = await fetch("/api/status");
+    if (!r.ok) return;
+    const d = await r.json();
+
+    PPVR.catatFrameServer(d.frame_id);
+    PPVR.prosesEventSuaraDariStatus(d);
+    PPVR.renderLedVirtual(d.led_state);
+
+    document.getElementById("status").textContent = d.teks || "Menunggu wajah...";
+    document.getElementById("nama-wajah").textContent = d.nama || "-";
+    document.getElementById("kedip-count").textContent = String(d.kedipan || 0);
+    document.getElementById("jam-sesi").textContent = d.jadwal_presensi_aktif
+      ? `Jadwal ${d.jam_buka_presensi || "07:00"}–${d.jam_tutup_presensi || "08:30"}` +
+        (d.mode_terlambat === "jam" ? ` (Batas ${d.jam_batas_terlambat || "08:00"})` : "")
+      : (d.waktu_mulai_sesi || "-");
+    document.getElementById("info-palang").textContent = d.pintu_terbuka ? "TERBUKA (Silakan Masuk)" : "Terkunci";
+
+    const badge = document.getElementById("badge");
+    badge.textContent = d.badge_label || "MENUNGGU";
+    badge.className = `badge badge-${d.badge_tipe || "menunggu"}`;
+
+    const stPres = d.status_presensi || "belum_mulai";
+    const chipPres = document.getElementById("chip-presensi");
+    document.getElementById("status-presensi").textContent = stPres.replace("_", " ").toUpperCase();
+    chipPres.className = stPres === "aktif" ? "chip-neo chip-hijau" : (stPres === "ditutup" ? "chip-neo chip-merah" : "chip-neo");
+
+    const modeKontrol = d.mode_kontrol || "otomatis";
+    const chipMode = document.getElementById("chip-mode");
+    document.getElementById("mode-kontrol").textContent = modeKontrol.toUpperCase();
+    chipMode.className = modeKontrol === "terkunci" ? "chip-neo chip-merah" : (modeKontrol === "manual" ? "chip-neo chip-oranye" : "chip-neo chip-hijau");
+
+    const chipPalang = document.getElementById("chip-palang");
+    document.getElementById("status-palang").textContent = d.pintu_terbuka ? "TERBUKA" : "TERKUNCI";
+    chipPalang.className = d.pintu_terbuka ? "chip-neo chip-hijau" : "chip-neo";
+
+    const chipAnti = document.getElementById("chip-antispoof");
+    document.getElementById("status-antispoof").textContent = d.antispoof_aktif ? "AKTIF" : "NONAKTIF";
+    chipAnti.className = d.antispoof_aktif ? "chip-neo chip-biru" : "chip-neo";
+  } catch (e) {}
+}
+
+async function muatLog() {
+  try {
+    const [rLog, rStat] = await Promise.all([fetch("/api/log"), fetch("/api/ringkasan")]);
+    const d = await rLog.json();
+    const stat = await rStat.json();
+
+    document.getElementById("stat-hadir").textContent = String(stat.hadir ?? 0);
+    document.getElementById("stat-terlambat").textContent = String(stat.terlambat ?? 0);
+    document.getElementById("stat-belum").textContent = String(stat.tidak_hadir ?? 0);
+
+    const tbody = document.getElementById("log");
+    if (!Array.isArray(d) || d.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="log-kosong">Belum ada catatan kehadiran.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.map(x => {
+      const kelasPill = x.status === "TERLAMBAT" ? "pill-terlambat" : "pill-hadir";
+      return `<tr>
+        <td>${PPVR.escapeHtml(x.id_siswa || "-")}</td>
+        <td><strong>${PPVR.escapeHtml(x.nama)}</strong></td>
+        <td class="sel-waktu">${PPVR.escapeHtml(x.waktu)}</td>
+        <td class="sel-status"><span class="pill-status ${kelasPill}">${PPVR.escapeHtml(x.status)}</span></td>
+      </tr>`;
+    }).join("");
+  } catch (e) {}
+}
+
+PPVR.inisialisasiSuara("user");
+PPVR.pasangPemulihanStreamKamera();
+setInterval(muatStatus, 900);
+setInterval(muatLog, 2500);
+muatStatus();
+muatLog();
+</script>
+</body>
+</html>
